@@ -2984,8 +2984,145 @@
     }
   }
 
+  const styleRegistry = new Map([
+    ['fluid', { id: 'fluid', label: 'Fluid', draw: null }]
+  ]);
+
+  function registerStyle(id, definition) {
+    const cleanId = typeof id === 'string' ? id.trim() : '';
+    if (!cleanId) {
+      throw new TypeError('AbstractEngine.registerStyle requires a non-empty string id.');
+    }
+    if (cleanId === 'fluid') {
+      throw new Error("AbstractEngine.registerStyle cannot overwrite built-in style 'fluid'.");
+    }
+    if (!definition || typeof definition !== 'object') {
+      throw new TypeError('AbstractEngine.registerStyle requires a style definition object.');
+    }
+    const cleanLabel = typeof definition.label === 'string' ? definition.label.trim() : '';
+    if (!cleanLabel) {
+      throw new TypeError('AbstractEngine.registerStyle requires a non-empty string label.');
+    }
+    if (typeof definition.draw !== 'function') {
+      throw new TypeError('AbstractEngine.registerStyle requires a draw function.');
+    }
+    styleRegistry.set(cleanId, { id: cleanId, label: cleanLabel, draw: definition.draw });
+  }
+
+  function listStyles() {
+    return Array.from(styleRegistry.values(), ({ id, label }) => ({ id, label }));
+  }
+
+  async function renderPalette(options = {}) {
+    const {
+      canvas,
+      style = 'fluid',
+      colors,
+      complexity = 50,
+      distortion = 50,
+      flow = 50,
+      seed = 42,
+      signal,
+      width = FLUID_WIDTH,
+      height = FLUID_HEIGHT
+    } = options;
+
+    validateTargetCanvas(canvas);
+
+    const styleEntry = typeof style === 'string' ? styleRegistry.get(style) : null;
+    if (!styleEntry) {
+      throw new Error(`Unknown AbstractEngine palette style: '${String(style)}'.`);
+    }
+
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+      throw new RangeError('AbstractEngine.renderPalette requires positive integer width and height.');
+    }
+
+    if (style === 'fluid') {
+      if (width !== FLUID_WIDTH || height !== FLUID_HEIGHT) {
+        throw new RangeError(`AbstractEngine style 'fluid' only supports ${FLUID_WIDTH}x${FLUID_HEIGHT}.`);
+      }
+      return renderFluid({
+        canvas,
+        colors,
+        complexity,
+        distortion,
+        flow,
+        seed,
+        signal
+      });
+    }
+
+    if (signal && signal.aborted) return false;
+
+    const cleanColors = normalizePalette(colors);
+    const complexityNorm = clampSlider(complexity, 50) / 100;
+    const distortionNorm = clampSlider(distortion, 50) / 100;
+    const flowNorm = clampSlider(flow, 50) / 100;
+    const cleanSeed = normalizeSeed(seed, 42);
+
+    const scale = Math.sqrt((width * height) / (FLUID_WIDTH * FLUID_HEIGHT));
+    const vw = width / scale;
+    const vh = height / scale;
+
+    const slicer = createTimeSlicer(signal);
+    try {
+      const palette = buildFluidPalette(cleanColors);
+
+      const offscreen = document.createElement('canvas');
+      offscreen.width = width;
+      offscreen.height = height;
+      const offCtx = offscreen.getContext('2d');
+      if (!offCtx) throw new Error('Unable to acquire 2D rendering context for offscreen canvas.');
+      offCtx.setTransform(1, 0, 0, 1, 0, 0);
+
+      const ok = await styleEntry.draw(offCtx, {
+        width,
+        height,
+        scale,
+        vw,
+        vh,
+        palette,
+        complexity: complexityNorm,
+        distortion: distortionNorm,
+        flow: flowNorm,
+        seed: cleanSeed,
+        slicer
+      });
+
+      if (!ok || slicer.isAborted()) return false;
+      commitCanvas(canvas, offscreen, width, height);
+      return true;
+    } finally {
+      slicer.dispose();
+    }
+  }
+
+  const core = {
+    clamp,
+    lerp,
+    smoothstep,
+    hashSeed,
+    createRng,
+    createSimplex2D,
+    createSimplex2DGrad,
+    fbm2D,
+    rgbToOklab,
+    oklabToRgb,
+    shiftOklabColor,
+    mixOklabValues,
+    rgbaString,
+    pickWeightedColor,
+    mirrorCoord,
+    sampleRgbaMirrored
+  };
+
   window.AbstractEngine = {
     renderFluid,
-    renderImage
+    renderImage,
+    registerStyle,
+    listStyles,
+    renderPalette,
+    core
   };
 })();

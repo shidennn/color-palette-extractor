@@ -114,8 +114,9 @@ h1 { font: 400 clamp(40px, 5vw, 64px)/.98 var(--display); letter-spacing: -.03em
 .abstract-palette-strip { width: 100%; height: 28px; display: flex; overflow: hidden; background: var(--surface); }
 .abstract-palette-strip span { flex: 1; min-width: 0; }
 .abstract-palette-empty { flex: 1; display: flex; align-items: center; padding: 0 10px; color: var(--quiet); font: 10px var(--mono); }
-.abstract-segmented { display: flex; gap: 2px; padding: 2px; background: var(--surface-soft); border-radius: 20px; width: fit-content; }
-.abstract-segmented button { border: 0; border-radius: 16px; color: var(--muted); background: none; padding: 6px 13px; font-size: 11px; transition: color .2s, background .2s; }
+.abstract-segmented { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: var(--surface-soft); border-radius: 17px; width: fit-content; max-width: 100%; }
+.abstract-segmented button { border: 0; border-radius: 14px; color: var(--muted); background: none; padding: 6px 12px; font-size: 11px; white-space: nowrap; max-width: 100%; transition: color .2s, background .2s; }
+.abstract-segmented button:not(:disabled):hover { color: var(--text); }
 .abstract-segmented button.selected { color: var(--text); background: #3b3a31; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
 .abstract-image-summary { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .abstract-image-thumb-frame { width: 44px; height: 44px; flex-shrink: 0; background: #0b0b09; display: flex; align-items: center; justify-content: center; overflow: hidden; }

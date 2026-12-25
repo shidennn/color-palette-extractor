@@ -32,6 +32,7 @@ const abstractState = {
     rendering: false,
     error: '',
     renderedSeed: null,
+    renderedStyle: null,
     renderedKey: null,
     inFlightKey: null,
     lastDataKey: '',
@@ -76,6 +77,8 @@ const abstractElements = {
   palettePanel: document.querySelector('#abstractPalettePanel'),
   imagePanel: document.querySelector('#abstractImagePanel'),
   paletteStrip: document.querySelector('#abstractPaletteStrip'),
+  styleGroup: document.querySelector('#abstractStyleGroup'),
+  styleButtons: [],
   imageThumb: document.querySelector('#abstractImageThumb'),
   imageName: document.querySelector('#abstractImageName'),
   complexity: document.querySelector('#abstractComplexity'),
@@ -160,6 +163,7 @@ function clearModeArtwork(mode) {
   modeState.outdated = true;
   modeState.error = '';
   modeState.renderedSeed = null;
+  if (mode === 'palette') modeState.renderedStyle = null;
   modeState.renderedKey = null;
   const context = canvas.getContext('2d');
   if (context) context.clearRect(0, 0, canvas.width, canvas.height);
@@ -167,7 +171,56 @@ function clearModeArtwork(mode) {
   canvas.height = 0;
 }
 
+function getAvailableStyles() {
+  if (window.AbstractEngine && typeof window.AbstractEngine.listStyles === 'function') {
+    const styles = window.AbstractEngine.listStyles();
+    if (Array.isArray(styles) && styles.length) return styles;
+  }
+  return [{ id: 'fluid', label: 'Fluid' }];
+}
+
+function getStyleLabel(styleId) {
+  const match = getAvailableStyles().find(entry => entry.id === styleId);
+  return match ? match.label : styleId;
+}
+
+function updatePaletteCanvasAriaLabel() {
+  const label = getStyleLabel(abstractState.palette.style).toLowerCase();
+  abstractElements.paletteCanvas.setAttribute('aria-label', `Generated ${label} abstract artwork`);
+}
+
+function syncStyleButtons() {
+  const activeStyle = abstractState.palette.style;
+  abstractElements.styleButtons.forEach(button => {
+    const isSelected = button.dataset.abstractStyle === activeStyle;
+    button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
+  });
+  updatePaletteCanvasAriaLabel();
+}
+
+function renderStyleButtons() {
+  const container = abstractElements.styleGroup;
+  if (!container) return;
+  const styles = getAvailableStyles();
+  if (!styles.some(entry => entry.id === abstractState.palette.style)) {
+    abstractState.palette.style = styles[0].id;
+  }
+  container.textContent = '';
+  abstractElements.styleButtons = styles.map(entry => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.abstractStyle = entry.id;
+    button.textContent = entry.label;
+    button.addEventListener('click', () => setPaletteStyle(entry.id));
+    container.appendChild(button);
+    return button;
+  });
+  syncStyleButtons();
+}
+
 function syncControlsFromState() {
+  syncStyleButtons();
   abstractElements.complexity.value = String(abstractState.palette.complexity);
   abstractElements.complexityValue.textContent = String(abstractState.palette.complexity);
   abstractElements.paletteDistortion.value = String(abstractState.palette.distortion);
@@ -227,6 +280,7 @@ function canDownloadMode(mode) {
     && !modeState.outdated
     && !modeState.seedInputInvalid
     && modeState.renderedSeed !== null
+    && (mode !== 'palette' || modeState.renderedStyle !== null)
     && canvas.width > 0
     && canvas.height > 0;
 }
@@ -304,6 +358,7 @@ async function startModeRender(mode) {
   modeState.error = '';
 
   const seed = modeState.seed;
+  const style = mode === 'palette' ? modeState.style : null;
   const renderKey = getModeRenderKey(mode);
   modeState.inFlightKey = renderKey;
 
@@ -328,8 +383,9 @@ async function startModeRender(mode) {
       });
     } else {
       const colors = state.colors.slice(0, 12).map(({ red, green, blue, hex }) => ({ red, green, blue, hex }));
-      rendered = await window.AbstractEngine.renderFluid({
+      rendered = await window.AbstractEngine.renderPalette({
         canvas,
+        style,
         colors,
         complexity: modeState.complexity,
         distortion: modeState.distortion,
@@ -348,6 +404,7 @@ async function startModeRender(mode) {
     if (rendered) {
       modeState.hasArtwork = true;
       modeState.renderedSeed = seed;
+      if (mode === 'palette') modeState.renderedStyle = style;
       modeState.renderedKey = renderKey;
       modeState.outdated = getModeRenderKey(mode) !== renderKey;
       modeState.error = '';
@@ -469,6 +526,20 @@ function syncModeAfterSettingChange(mode, scheduleIfOutdated = true) {
   updateAbstractStatusAndActions();
 }
 
+function setPaletteStyle(nextStyle) {
+  if (abstractState.palette.style === nextStyle) return;
+  if (!getAvailableStyles().some(entry => entry.id === nextStyle)) return;
+  abstractState.palette.style = nextStyle;
+  syncStyleButtons();
+  syncModeAfterSettingChange('palette', false);
+
+  const modeState = abstractState.palette;
+  if (!modeState.outdated || modeState.seedInputInvalid) return;
+  if (abstractState.page !== 'abstract' || abstractState.mode !== 'palette' || !hasModeData('palette')) return;
+  if (modeState.rendering && modeState.inFlightKey === getModeRenderKey('palette')) return;
+  startModeRender('palette');
+}
+
 function bindSlider(mode, key, input, output) {
   input.addEventListener('input', () => {
     const value = clampAbstractInteger(input.value, 0, 100, abstractState[mode][key]);
@@ -551,7 +622,7 @@ function downloadCurrentArtwork() {
 
   const canvas = getModeCanvas(mode);
   const seed = abstractState[mode].renderedSeed;
-  const prefix = mode === 'image' ? 'colorify-image' : 'colorify-fluid';
+  const prefix = mode === 'image' ? 'colorify-image' : `colorify-${abstractState.palette.renderedStyle}`;
 
   canvas.toBlob(blob => {
     if (!blob) return;
@@ -641,6 +712,7 @@ abstractElements.downloadButton.addEventListener('click', downloadCurrentArtwork
 document.addEventListener('colorify:change', handleColorifyChange);
 window.addEventListener('hashchange', () => setActivePage(getPageFromHash()));
 
+renderStyleButtons();
 syncControlsFromState();
 if (hasModeData('palette')) abstractState.palette.lastDataKey = getPaletteDataKey();
 if (hasModeData('image')) {

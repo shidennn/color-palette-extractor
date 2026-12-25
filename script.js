@@ -2,9 +2,13 @@ const HISTORY_KEY = 'colorify_palette_history';
 const MAX_HISTORY_ITEMS = 20;
 const MASTER_COLOR_COUNT = 12;
 
+let activeLoadId = 0;
+const copyFeedbackTimers = new WeakMap();
+
 const state = {
   image: null,
   imageUrl: null,
+  imageName: '',
   allColors: [],
   colors: [],
   colorCount: 5,
@@ -28,10 +32,12 @@ const elements = {
   dropZone: document.querySelector('#dropZone'),
   fileInput: document.querySelector('#fileInput'),
   errorMessage: document.querySelector('#errorMessage'),
+  abstractErrorMessage: document.querySelector('#abstractErrorMessage'),
   imagePreview: document.querySelector('#imagePreview'),
   imageName: document.querySelector('#imageName'),
   imageDimensions: document.querySelector('#imageDimensions'),
   imagePreviewPanel: document.querySelector('#imagePreviewPanel'),
+  resultStatus: document.querySelector('#resultStatus'),
   paletteGrid: document.querySelector('#paletteGrid'),
   resetButton: document.querySelector('#resetButton'),
   copyCssButton: document.querySelector('#copyCssButton'),
@@ -50,17 +56,31 @@ const elements = {
   gradientSelectionHint: document.querySelector('#gradientSelectionHint'),
   gradientDirectionGroup: document.querySelector('#gradientDirectionGroup'),
   gradientCssOutput: document.querySelector('#gradientCssOutput'),
-  copyGradientButton: document.querySelector('#copyGradientButton')
+  copyGradientButton: document.querySelector('#copyGradientButton'),
+  shuffleGradientButton: document.querySelector('#shuffleGradientButton'),
+  swapGradientButton: document.querySelector('#swapGradientButton')
 };
+
+function notifyStateChange() {
+  document.dispatchEvent(new CustomEvent('colorify:change'));
+}
 
 function showError(message) {
   elements.errorMessage.textContent = message;
   elements.errorMessage.hidden = false;
+  if (elements.abstractErrorMessage) {
+    elements.abstractErrorMessage.textContent = message;
+    elements.abstractErrorMessage.hidden = false;
+  }
 }
 
 function clearError() {
   elements.errorMessage.textContent = '';
   elements.errorMessage.hidden = true;
+  if (elements.abstractErrorMessage) {
+    elements.abstractErrorMessage.textContent = '';
+    elements.abstractErrorMessage.hidden = true;
+  }
 }
 
 function loadPaletteHistory() {
@@ -86,24 +106,22 @@ function isValidHex(value) {
 
 function savePaletteToHistory(fileName) {
   const colors = state.allColors.map(color => color.hex);
+  const count = Math.min(state.colorCount, colors.length);
+  const algorithm = state.algorithm;
   const latest = state.history[0];
-  if (latest && latest.count === state.colorCount
-    && (latest.algorithm || 'original') === 'original'
+  if (latest && latest.count === count
+    && (latest.algorithm || 'original') === algorithm
     && latest.colors.join(',') === colors.join(',')) return;
 
   state.history.unshift({
     colors,
-    count: state.colorCount,
-    algorithm: 'original',
+    count,
+    algorithm,
     fileName: fileName || 'Untitled image',
     createdAt: Date.now()
   });
   state.history = state.history.slice(0, MAX_HISTORY_ITEMS);
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history));
-  } catch {
-    // History is optional; extraction should still work when storage is unavailable.
-  }
+  persistHistory();
   renderPaletteHistory();
 }
 
@@ -111,26 +129,45 @@ function updateDisplayedColors() {
   state.colors = state.allColors.slice(0, state.colorCount);
 }
 
+function updateCountButtons() {
+  document.querySelectorAll('[data-count]').forEach(button => {
+    const count = Number(button.dataset.count);
+    const isSelected = count === state.colorCount;
+    const isDisabled = state.isHistoryPalette && count > state.allColors.length;
+    button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
+    button.disabled = isDisabled;
+    button.classList.toggle('disabled', isDisabled);
+  });
+}
+
 function updateAlgorithmButtons() {
   document.querySelectorAll('[data-algorithm]').forEach(button => {
     const algorithm = button.dataset.algorithm;
     const isSelected = algorithm === state.algorithm;
-    const isDisabled = state.isHistoryPalette && algorithm !== 'original';
+    const isDisabled = state.isHistoryPalette && algorithm !== state.algorithm;
     button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
     button.disabled = isDisabled;
     button.classList.toggle('disabled', isDisabled);
   });
 }
 
 function renderPaletteHistory() {
-  elements.historyList.innerHTML = state.history.map((item, index) => `
-    <div class="history-item" data-history-index="${index}" role="button" tabindex="0" aria-label="Restore palette from ${escapeHtml(item.fileName)}">
-      <div class="history-strip">${item.colors.map(color => `<span style="background-color: ${color}" aria-hidden="true"></span>`).join('')}</div>
-      <div class="history-item-info"><strong>${escapeHtml(item.fileName)}</strong><span>${item.count} colors</span></div>
-      <time datetime="${new Date(item.createdAt).toISOString()}">${formatHistoryDate(item.createdAt)}</time>
+  elements.historyList.innerHTML = state.history.map((item, index) => {
+    const visibleColors = item.colors.slice(0, item.count);
+    const displayedCount = Math.min(item.count, item.colors.length);
+    return `
+    <div class="history-item">
+      <button class="history-restore" type="button" data-history-index="${index}" aria-label="Restore palette from ${escapeHtml(item.fileName)}">
+        <span class="history-strip">${visibleColors.map(color => `<span style="background-color: ${color}" aria-hidden="true"></span>`).join('')}</span>
+        <span class="history-item-info"><strong>${escapeHtml(item.fileName)}</strong><span>${displayedCount} colors</span></span>
+        <time datetime="${new Date(item.createdAt).toISOString()}">${formatHistoryDate(item.createdAt)}</time>
+      </button>
       <button class="history-delete" type="button" data-delete-history="${index}" aria-label="Remove ${escapeHtml(item.fileName)}">Remove</button>
     </div>
-  `).join('');
+  `;
+  }).join('');
   elements.historyEmpty.hidden = state.history.length > 0;
   elements.clearHistoryButton.hidden = state.history.length === 0;
 }
@@ -141,11 +178,16 @@ function escapeHtml(value) {
 
 function formatHistoryDate(timestamp) {
   const date = new Date(timestamp);
-  const elapsed = Date.now() - timestamp;
+  const now = Date.now();
+  const elapsed = now - timestamp;
   const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (elapsed < 60 * 1000) return 'Just now';
-  if (elapsed < 24 * 60 * 60 * 1000) return `Today, ${time}`;
-  if (elapsed < 48 * 60 * 60 * 1000) return `Yesterday, ${time}`;
+  if (elapsed >= 0 && elapsed < 60 * 1000) return 'Just now';
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfYesterday = new Date(startOfToday);
+  startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+  if (timestamp >= startOfToday.getTime() && timestamp <= now) return `Today, ${time}`;
+  if (timestamp >= startOfYesterday.getTime() && timestamp < startOfToday.getTime()) return `Yesterday, ${time}`;
   return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
@@ -163,23 +205,24 @@ function hexToRgb(hex) {
 function restorePalette(index) {
   const item = state.history[index];
   if (!item) return;
+  activeLoadId += 1;
   if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
   state.image = null;
   state.imageUrl = null;
+  state.imageName = item.fileName;
   elements.imagePreview.removeAttribute('src');
   elements.imagePreview.alt = '';
   elements.imageName.textContent = '';
   elements.imageDimensions.textContent = '';
   elements.imagePreviewPanel.hidden = true;
   elements.resultContent.classList.add('without-image');
+  elements.resultStatus.textContent = `Restored from history · ${item.fileName}`;
   state.allColors = item.colors.map(hexToRgb);
   state.colorCount = item.count;
-  state.algorithm = 'original';
+  state.algorithm = item.algorithm || 'original';
   state.isHistoryPalette = true;
   updateDisplayedColors();
-  document.querySelectorAll('[data-count]').forEach(button => {
-    button.classList.toggle('selected', Number(button.dataset.count) === state.colorCount);
-  });
+  updateCountButtons();
   updateAlgorithmButtons();
   renderPalette();
   renderPreview();
@@ -188,10 +231,12 @@ function restorePalette(index) {
   elements.resultView.hidden = false;
   elements.analysisState.hidden = true;
   elements.resultContent.hidden = false;
+  notifyStateChange();
 }
 
 function deleteHistoryItem(index) {
   state.history.splice(index, 1);
+  if (!state.history.length) elements.historyConfirm.hidden = true;
   persistHistory();
   renderPaletteHistory();
 }
@@ -219,7 +264,8 @@ function handleFile(file) {
   clearError();
   if (!file) return;
   const validTypes = ['image/png', 'image/jpeg', 'image/webp'];
-  if (!validTypes.includes(file.type)) {
+  const hasValidExtension = (!file.type || file.type === 'image/jpg') && /\.(png|jpe?g|webp)$/i.test(file.name);
+  if (!validTypes.includes(file.type) && !hasValidExtension) {
     showError('Please choose a PNG, JPG, or WEBP image.');
     return;
   }
@@ -227,13 +273,22 @@ function handleFile(file) {
 }
 
 function loadImage(file) {
+  const loadId = ++activeLoadId;
   const imageUrl = URL.createObjectURL(file);
   const image = new Image();
   image.onload = () => {
+    if (loadId !== activeLoadId) {
+      URL.revokeObjectURL(imageUrl);
+      return;
+    }
+    if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
     state.image = image;
     state.imageUrl = imageUrl;
+    state.imageName = file.name;
     state.algorithm = 'original';
     state.isHistoryPalette = false;
+    elements.resultStatus.textContent = 'Palette extracted';
+    updateCountButtons();
     updateAlgorithmButtons();
     elements.imagePreview.src = imageUrl;
     elements.imagePreviewPanel.hidden = false;
@@ -247,36 +302,32 @@ function loadImage(file) {
     elements.analysisState.hidden = false;
     // Let the loading state paint before doing canvas work.
     requestAnimationFrame(() => {
-      state.allColors = extractColorsByAlgorithm(image, state.algorithm, MASTER_COLOR_COUNT);
+      if (loadId !== activeLoadId) return;
+      const extracted = extractColorsByAlgorithm(image, state.algorithm, MASTER_COLOR_COUNT);
+      if (!extracted.length) {
+        resetApp();
+        showError('No visible colors were found in this image. Try an image with opaque pixels.');
+        return;
+      }
+      state.allColors = extracted;
       updateDisplayedColors();
       renderPalette();
       renderPreview();
       resetGradient(state.colors);
-      if (state.colors.length) savePaletteToHistory(file.name);
+      savePaletteToHistory(file.name);
       elements.analysisState.hidden = true;
       elements.resultContent.hidden = false;
+      notifyStateChange();
     });
   };
   image.onerror = () => {
     URL.revokeObjectURL(imageUrl);
-    showError('This image could not be loaded. Try a different file.');
+    if (loadId === activeLoadId) showError('This image could not be loaded. Try a different file.');
   };
   image.src = imageUrl;
 }
 
-function extractColorsByAlgorithm(image, algorithm, count) {
-  switch (algorithm) {
-    case 'kmeans':
-      return extractColorsKMeans(image, count);
-    case 'median-cut':
-      return extractColorsMedianCut(image, count);
-    case 'original':
-    default:
-      return extractColorsOriginal(image, count);
-  }
-}
-
-function extractColorsMedianCut(image, requestedCount) {
+function sampleImagePixels(image) {
   const maxDimension = 160;
   const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
   const width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -297,35 +348,55 @@ function extractColorsMedianCut(image, requestedCount) {
       samples.push({ red: pixels[index], green: pixels[index + 1], blue: pixels[index + 2] });
     }
   }
+  return samples;
+}
+
+function extractColorsByAlgorithm(image, algorithm, count) {
+  switch (algorithm) {
+    case 'kmeans':
+      return extractColorsKMeans(image, count);
+    case 'median-cut':
+      return extractColorsMedianCut(image, count);
+    case 'original':
+    default:
+      return extractColorsOriginal(image, count);
+  }
+}
+
+function createMedianCutBox(pixels) {
+  return { pixels, ...getMedianCutBoxStats(pixels) };
+}
+
+function extractColorsMedianCut(image, requestedCount) {
+  const samples = sampleImagePixels(image);
   if (!samples.length) return [];
 
-  const boxes = [{ pixels: samples }];
+  const boxes = [createMedianCutBox(samples)];
   while (boxes.length < requestedCount) {
     let selectedBoxIndex = -1;
-    let selectedRange = 0;
-    let selectedStats = null;
+    let selectedScore = 0;
 
     for (let boxIndex = 0; boxIndex < boxes.length; boxIndex += 1) {
       const box = boxes[boxIndex];
-      if (box.pixels.length < 2) continue;
-      const stats = getMedianCutBoxStats(box.pixels);
-      if (stats.range > selectedRange) {
+      if (box.pixels.length < 2 || box.range === 0) continue;
+      const score = box.range * Math.sqrt(box.pixels.length);
+      if (score > selectedScore) {
         selectedBoxIndex = boxIndex;
-        selectedRange = stats.range;
-        selectedStats = stats;
+        selectedScore = score;
       }
     }
 
-    if (selectedBoxIndex === -1 || selectedRange === 0) break;
+    if (selectedBoxIndex === -1) break;
     const box = boxes[selectedBoxIndex];
-    box.pixels.sort((first, second) => second[selectedStats.channel] - first[selectedStats.channel]);
+    box.pixels.sort((first, second) => second[box.channel] - first[box.channel]);
     const splitIndex = Math.floor(box.pixels.length / 2);
     if (splitIndex <= 0 || splitIndex >= box.pixels.length) break;
-    boxes.splice(selectedBoxIndex, 1, {
-      pixels: box.pixels.slice(0, splitIndex)
-    }, {
-      pixels: box.pixels.slice(splitIndex)
-    });
+    boxes.splice(
+      selectedBoxIndex,
+      1,
+      createMedianCutBox(box.pixels.slice(0, splitIndex)),
+      createMedianCutBox(box.pixels.slice(splitIndex))
+    );
   }
 
   const representatives = boxes.map(box => {
@@ -349,6 +420,7 @@ function extractColorsMedianCut(image, requestedCount) {
   for (const color of representatives) {
     if (unique.some(existing => calculateColorDistance(existing, color) < 18)) continue;
     unique.push({ ...color, hex: rgbToHex(color.red, color.green, color.blue) });
+    if (unique.length === requestedCount) break;
   }
   return unique;
 }
@@ -373,57 +445,57 @@ function getMedianCutBoxStats(pixels) {
   return { channel, range: ranges[channel] };
 }
 
-function extractColorsKMeans(image, requestedCount) {
-  const maxDimension = 160;
-  const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-  const width = Math.max(1, Math.round(image.naturalWidth * scale));
-  const height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  context.drawImage(image, 0, 0, width, height);
-  const pixels = context.getImageData(0, 0, width, height).data;
-  const samples = [];
-  const step = Math.max(1, Math.floor(Math.sqrt((width * height) / 12000)));
-
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const index = (y * width + x) * 4;
-      if (pixels[index + 3] < 30) continue;
-      samples.push({ red: pixels[index], green: pixels[index + 1], blue: pixels[index + 2] });
+function findNearestCentroid(sample, centroids) {
+  let nearestCluster = 0;
+  let nearestDistance = Infinity;
+  for (let cluster = 0; cluster < centroids.length; cluster += 1) {
+    const centroid = centroids[cluster];
+    const red = sample.red - centroid.red;
+    const green = sample.green - centroid.green;
+    const blue = sample.blue - centroid.blue;
+    const distance = red * red + green * green + blue * blue;
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestCluster = cluster;
     }
   }
+  return nearestCluster;
+}
+
+function extractColorsKMeans(image, requestedCount) {
+  const samples = sampleImagePixels(image);
   if (!samples.length) return [];
 
-  const clusterCount = Math.min(requestedCount, samples.length);
-  const centroids = [];
-  for (let cluster = 0; cluster < clusterCount; cluster += 1) {
-    const sampleIndex = Math.floor(cluster * samples.length / clusterCount);
-    centroids.push({ ...samples[sampleIndex] });
-  }
-
-  const assignments = new Array(samples.length).fill(0);
-  const maxIterations = 15;
-  for (let iteration = 0; iteration < maxIterations; iteration += 1) {
-    const sums = Array.from({ length: clusterCount }, () => ({ red: 0, green: 0, blue: 0, count: 0 }));
-
-    for (let sampleIndex = 0; sampleIndex < samples.length; sampleIndex += 1) {
-      const sample = samples[sampleIndex];
-      let nearestCluster = 0;
-      let nearestDistance = Infinity;
-      for (let cluster = 0; cluster < clusterCount; cluster += 1) {
-        const centroid = centroids[cluster];
+  const maxClusters = Math.min(requestedCount, samples.length);
+  const centroids = [{ ...samples[Math.floor(samples.length / 2)] }];
+  while (centroids.length < maxClusters) {
+    let farthestSample = null;
+    let farthestDistance = 0;
+    for (const sample of samples) {
+      let minDistance = Infinity;
+      for (const centroid of centroids) {
         const red = sample.red - centroid.red;
         const green = sample.green - centroid.green;
         const blue = sample.blue - centroid.blue;
         const distance = red * red + green * green + blue * blue;
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearestCluster = cluster;
-        }
+        if (distance < minDistance) minDistance = distance;
       }
-      assignments[sampleIndex] = nearestCluster;
+      if (minDistance > farthestDistance) {
+        farthestDistance = minDistance;
+        farthestSample = sample;
+      }
+    }
+    if (!farthestSample || farthestDistance === 0) break;
+    centroids.push({ ...farthestSample });
+  }
+
+  const clusterCount = centroids.length;
+  const maxIterations = 15;
+  for (let iteration = 0; iteration < maxIterations; iteration += 1) {
+    const sums = Array.from({ length: clusterCount }, () => ({ red: 0, green: 0, blue: 0, count: 0 }));
+
+    for (const sample of samples) {
+      const nearestCluster = findNearestCentroid(sample, centroids);
       const sum = sums[nearestCluster];
       sum.red += sample.red;
       sum.green += sample.green;
@@ -435,16 +507,13 @@ function extractColorsKMeans(image, requestedCount) {
     for (let cluster = 0; cluster < clusterCount; cluster += 1) {
       const sum = sums[cluster];
       const previous = centroids[cluster];
-      let next;
-      if (sum.count === 0) {
-        next = samples[(cluster * 7919 + iteration * 104729) % samples.length];
-      } else {
-        next = {
+      const next = sum.count === 0
+        ? samples[(cluster * 7919 + iteration * 104729) % samples.length]
+        : {
           red: sum.red / sum.count,
           green: sum.green / sum.count,
           blue: sum.blue / sum.count
         };
-      }
       const change = Math.abs(previous.red - next.red) + Math.abs(previous.green - next.green) + Math.abs(previous.blue - next.blue);
       largestChange = Math.max(largestChange, change);
       centroids[cluster] = { ...next };
@@ -454,20 +523,7 @@ function extractColorsKMeans(image, requestedCount) {
 
   const populations = new Array(clusterCount).fill(0);
   for (const sample of samples) {
-    let nearestCluster = 0;
-    let nearestDistance = Infinity;
-    for (let cluster = 0; cluster < clusterCount; cluster += 1) {
-      const centroid = centroids[cluster];
-      const red = sample.red - centroid.red;
-      const green = sample.green - centroid.green;
-      const blue = sample.blue - centroid.blue;
-      const distance = red * red + green * green + blue * blue;
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearestCluster = cluster;
-      }
-    }
-    populations[nearestCluster] += 1;
+    populations[findNearestCentroid(sample, centroids)] += 1;
   }
 
   const results = centroids.map((centroid, cluster) => ({
@@ -481,39 +537,34 @@ function extractColorsKMeans(image, requestedCount) {
   for (const color of results) {
     if (unique.some(existing => calculateColorDistance(existing, color) < 18)) continue;
     unique.push({ ...color, hex: rgbToHex(color.red, color.green, color.blue) });
+    if (unique.length === requestedCount) break;
   }
   return unique;
 }
 
 function extractColorsOriginal(image, requestedCount) {
-  const maxDimension = 160;
-  const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-  const width = Math.max(1, Math.round(image.naturalWidth * scale));
-  const height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  context.drawImage(image, 0, 0, width, height);
-  const pixels = context.getImageData(0, 0, width, height).data;
+  const samples = sampleImagePixels(image);
   const buckets = new Map();
-  const step = Math.max(1, Math.floor(Math.sqrt((width * height) / 12000)));
 
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const index = (y * width + x) * 4;
-      if (pixels[index + 3] < 30) continue;
-      const red = Math.min(255, Math.round(pixels[index] / 16) * 16);
-      const green = Math.min(255, Math.round(pixels[index + 1] / 16) * 16);
-      const blue = Math.min(255, Math.round(pixels[index + 2] / 16) * 16);
-      const key = `${red},${green},${blue}`;
-      const bucket = buckets.get(key) || { red, green, blue, weight: 0 };
-      bucket.weight += 1;
-      buckets.set(key, bucket);
-    }
+  for (const sample of samples) {
+    const bucketRed = Math.min(255, Math.round(sample.red / 16) * 16);
+    const bucketGreen = Math.min(255, Math.round(sample.green / 16) * 16);
+    const bucketBlue = Math.min(255, Math.round(sample.blue / 16) * 16);
+    const key = `${bucketRed},${bucketGreen},${bucketBlue}`;
+    const bucket = buckets.get(key) || { redSum: 0, greenSum: 0, blueSum: 0, weight: 0 };
+    bucket.redSum += sample.red;
+    bucket.greenSum += sample.green;
+    bucket.blueSum += sample.blue;
+    bucket.weight += 1;
+    buckets.set(key, bucket);
   }
 
-  const candidates = [...buckets.values()].sort((a, b) => b.weight - a.weight);
+  const candidates = [...buckets.values()].map(bucket => ({
+    red: Math.max(0, Math.min(255, Math.round(bucket.redSum / bucket.weight))),
+    green: Math.max(0, Math.min(255, Math.round(bucket.greenSum / bucket.weight))),
+    blue: Math.max(0, Math.min(255, Math.round(bucket.blueSum / bucket.weight))),
+    weight: bucket.weight
+  })).sort((a, b) => b.weight - a.weight);
   const selected = [];
   // Take frequent colors first, while enforcing visual separation.
   for (const candidate of candidates) {
@@ -589,22 +640,27 @@ function getContrastRatio(first, second) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+function pickContrastingColor(backgroundColor, preferredCandidates = []) {
+  for (const candidate of preferredCandidates) {
+    if (candidate && getContrastRatio(candidate, backgroundColor) >= 4.5) return candidate;
+  }
+  const lightFallback = hexToRgb('#F1EEE7');
+  const darkFallback = hexToRgb('#11110F');
+  return getContrastRatio(lightFallback, backgroundColor) >= getContrastRatio(darkFallback, backgroundColor)
+    ? lightFallback
+    : darkFallback;
+}
+
 function getPreviewColors(colors) {
   if (!colors.length) return null;
   const ranked = colors.map(color => ({ ...color, luminance: getRelativeLuminance(color), saturation: getColorSaturation(color) }));
   const lightest = [...ranked].sort((first, second) => second.luminance - first.luminance)[0];
   const darkest = [...ranked].sort((first, second) => first.luminance - second.luminance)[0];
-  const isDark = darkest.luminance < 0.45 && lightest.luminance - darkest.luminance > 0.2;
+  const isDark = darkest.luminance < 0.45 && (lightest.luminance - darkest.luminance > 0.2 || darkest.luminance < 0.25);
   const background = isDark ? darkest : lightest;
   const textCandidates = [...ranked].sort((first, second) => getContrastRatio(second, background) - getContrastRatio(first, background));
-  const text = textCandidates[0];
-  if (getContrastRatio(text, background) < 3) {
-    const fallback = isDark ? '#F1EEE7' : '#11110F';
-    text.red = hexToRgb(fallback).red;
-    text.green = hexToRgb(fallback).green;
-    text.blue = hexToRgb(fallback).blue;
-    text.hex = fallback;
-  }
+  const textCandidate = textCandidates[0];
+  const text = getContrastRatio(textCandidate, background) >= 4.5 ? textCandidate : pickContrastingColor(background);
   const surfaceCandidates = [...ranked].sort((first, second) => {
     const firstDistance = Math.abs(first.luminance - background.luminance);
     const secondDistance = Math.abs(second.luminance - background.luminance);
@@ -614,11 +670,14 @@ function getPreviewColors(colors) {
   const accentCandidates = [...ranked].sort((first, second) => second.saturation - first.saturation);
   const accent = accentCandidates.find(color => color.hex !== background.hex && getContrastRatio(color, background) >= 2) || accentCandidates[0];
   const secondary = accentCandidates.find(color => color.hex !== accent.hex && color.hex !== background.hex) || accent;
+  const accentText = pickContrastingColor(accent, [background, text]);
+  const secondaryText = pickContrastingColor(secondary, [background, text]);
   const mutedText = [...ranked]
-    .filter(color => color.hex !== text.hex)
+    .filter(color => color.hex !== text.hex && color.hex !== background.hex && getContrastRatio(color, background) >= 3)
     .sort((first, second) => getContrastRatio(second, background) - getContrastRatio(first, background))[0] || text;
-  const border = [...ranked].sort((first, second) => Math.abs(first.luminance - background.luminance) - Math.abs(second.luminance - background.luminance))[1] || accent;
-  return { background, surface, text, mutedText, border, accent, secondary, colors: ranked };
+  const border = surfaceCandidates.find(color => color.hex !== background.hex && getContrastRatio(color, background) >= 1.2)
+    || { hex: background.luminance < 0.179 ? 'rgba(241, 238, 231, 0.2)' : 'rgba(17, 17, 15, 0.2)' };
+  return { background, surface, text, mutedText, border, accent, secondary, accentText, secondaryText, colors: ranked };
 }
 
 function previewStyleProperties(roles) {
@@ -629,7 +688,9 @@ function previewStyleProperties(roles) {
     '--preview-muted': roles.mutedText.hex,
     '--preview-border': roles.border.hex,
     '--preview-accent': roles.accent.hex,
-    '--preview-secondary': roles.secondary.hex
+    '--preview-secondary': roles.secondary.hex,
+    '--preview-accent-text': roles.accentText.hex,
+    '--preview-secondary-text': roles.secondaryText.hex
   }).map(([property, value]) => `${property}:${value}`).join(';');
 }
 
@@ -644,8 +705,8 @@ function renderPreview() {
   elements.previewColorDots.innerHTML = state.colors.slice(0, 6).map(color => `<i style="background:${color.hex}"></i>`).join('');
   elements.previewStage.className = `preview-stage preview-${state.previewStyle}`;
   elements.previewStage.innerHTML = state.previewStyle === 'landing'
-    ? renderLandingPreview(roles)
-    : state.previewStyle === 'card' ? renderCardPreview(roles) : renderDashboardPreview(roles);
+    ? renderLandingPreview()
+    : state.previewStyle === 'card' ? renderCardPreview() : renderDashboardPreview();
 }
 
 function resetGradient(colors) {
@@ -688,9 +749,21 @@ function renderGradient() {
   elements.gradientCssOutput.textContent = getGradientCSS();
   elements.gradientDirectionGroup.hidden = state.gradient.type !== 'linear';
   elements.gradientSelectionHint.textContent = `Select ${state.gradient.count} colors`;
-  document.querySelectorAll('[data-gradient-type]').forEach(button => button.classList.toggle('selected', button.dataset.gradientType === state.gradient.type));
-  document.querySelectorAll('[data-gradient-count]').forEach(button => button.classList.toggle('selected', Number(button.dataset.gradientCount) === state.gradient.count));
-  document.querySelectorAll('[data-gradient-direction]').forEach(button => button.classList.toggle('selected', button.dataset.gradientDirection === state.gradient.direction));
+  document.querySelectorAll('[data-gradient-type]').forEach(button => {
+    const isSelected = button.dataset.gradientType === state.gradient.type;
+    button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
+  });
+  document.querySelectorAll('[data-gradient-count]').forEach(button => {
+    const isSelected = Number(button.dataset.gradientCount) === state.gradient.count;
+    button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
+  });
+  document.querySelectorAll('[data-gradient-direction]').forEach(button => {
+    const isSelected = button.dataset.gradientDirection === state.gradient.direction;
+    button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
+  });
   renderGradientColorSelectors();
 }
 
@@ -708,13 +781,28 @@ function selectGradientColor(slot, colorIndex) {
 
 function shuffleGradient() {
   if (!state.colors.length) return;
-  const available = state.colors.map((color, index) => index);
-  state.gradient.colorIndexes = available.sort(() => Math.random() - .5).slice(0, Math.min(state.gradient.count, available.length));
-  while (state.gradient.colorIndexes.length < state.gradient.count) state.gradient.colorIndexes.push(state.gradient.colorIndexes[0] || 0);
-  if (state.gradient.type === 'linear') {
-    const directions = [...document.querySelectorAll('[data-gradient-direction]')].map(button => button.dataset.gradientDirection);
-    state.gradient.direction = directions[Math.floor(Math.random() * directions.length)];
+  const previousKey = `${state.gradient.direction}|${state.gradient.colorIndexes.join(',')}`;
+  const directions = [...document.querySelectorAll('[data-gradient-direction]')].map(button => button.dataset.gradientDirection);
+  const targetLength = Math.min(state.gradient.count, state.colors.length);
+  let nextIndexes = state.gradient.colorIndexes;
+  let nextDirection = state.gradient.direction;
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const pool = state.colors.map((color, index) => index);
+    for (let index = pool.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [pool[index], pool[swapIndex]] = [pool[swapIndex], pool[index]];
+    }
+    nextIndexes = pool.slice(0, targetLength);
+    while (nextIndexes.length < state.gradient.count) nextIndexes.push(nextIndexes[0] ?? 0);
+    if (state.gradient.type === 'linear' && directions.length) {
+      nextDirection = directions[Math.floor(Math.random() * directions.length)];
+    }
+    if (state.colors.length <= 1 || `${nextDirection}|${nextIndexes.join(',')}` !== previousKey) break;
   }
+
+  state.gradient.colorIndexes = nextIndexes;
+  state.gradient.direction = nextDirection;
   renderGradient();
 }
 
@@ -725,70 +813,114 @@ function swapGradientColors() {
 
 function applyGradientPreset(preset) {
   if (!state.colors.length) return;
-  const last = state.colors.length - 1;
-  const middle = Math.min(2, last);
-  const presets = {
-    soft: [0, last, middle],
-    contrast: [last, 0, Math.floor(last / 2)],
-    sunset: [Math.floor(last * .55), last, 0],
-    deep: [last, Math.floor(last * .35), 0]
+  const analyzed = state.colors.map((color, index) => {
+    const luminance = getRelativeLuminance(color);
+    const saturation = getColorSaturation(color);
+    const warmth = (color.red - color.blue) / 255 + saturation * 0.6;
+    return { index, luminance, saturation, warmth };
+  });
+  const byDarkest = [...analyzed].sort((first, second) => first.luminance - second.luminance).map(item => item.index);
+  const byLightest = [...byDarkest].reverse();
+  const bySoft = [...analyzed]
+    .sort((first, second) => (first.saturation - Math.abs(first.luminance - 0.65) * 0.4) - (second.saturation - Math.abs(second.luminance - 0.65) * 0.4))
+    .map(item => item.index);
+  const byVibrant = [...analyzed].sort((first, second) => second.saturation - first.saturation).map(item => item.index);
+  const byWarmest = [...analyzed].sort((first, second) => second.warmth - first.warmth).map(item => item.index);
+  const byCoolest = [...byWarmest].reverse();
+
+  const pickUnique = orderedLists => {
+    const chosen = [];
+    for (const list of orderedLists) {
+      const next = list.find(index => !chosen.includes(index));
+      if (next !== undefined) chosen.push(next);
+      if (chosen.length === state.gradient.count) break;
+    }
+    return chosen;
   };
-  state.gradient.colorIndexes = presets[preset].slice(0, state.gradient.count).map(index => Math.min(index, last));
+
+  let ordered;
+  switch (preset) {
+    case 'soft':
+      ordered = pickUnique([bySoft, byLightest, byDarkest]);
+      break;
+    case 'contrast':
+      ordered = pickUnique([byDarkest, byLightest, byVibrant]);
+      break;
+    case 'sunset':
+      ordered = pickUnique([byWarmest, byWarmest, byCoolest]);
+      break;
+    case 'deep':
+    default:
+      ordered = pickUnique([byDarkest, byDarkest, byVibrant]);
+      break;
+  }
+
+  state.gradient.colorIndexes = ordered;
   ensureGradientColorCount();
   renderGradient();
 }
 
-async function copyGradientCSS() {
-  const copied = await copyText(getGradientCSS());
-  if (!copied) return;
-  const label = elements.copyGradientButton.querySelector('span');
-  const originalLabel = label.textContent;
-  label.textContent = 'Copied!';
-  window.setTimeout(() => { label.textContent = originalLabel; }, 1400);
+function showCopyFeedback(labelElement, stateElement = labelElement, message = 'Copied!') {
+  if (!labelElement.dataset.originalLabel) {
+    labelElement.dataset.originalLabel = labelElement.textContent;
+  }
+  const previousTimer = copyFeedbackTimers.get(labelElement);
+  if (previousTimer) window.clearTimeout(previousTimer);
+  labelElement.textContent = message;
+  stateElement.classList.toggle('copied', message === 'Copied!');
+  const timerId = window.setTimeout(() => {
+    labelElement.textContent = labelElement.dataset.originalLabel;
+    stateElement.classList.remove('copied');
+    copyFeedbackTimers.delete(labelElement);
+  }, 1400);
+  copyFeedbackTimers.set(labelElement, timerId);
 }
 
-function renderDashboardPreview(roles) {
-  return `<div class="mock-window">
+async function copyGradientCSS() {
+  const copied = await copyText(getGradientCSS());
+  const label = elements.copyGradientButton.querySelector('span');
+  showCopyFeedback(label, elements.copyGradientButton, copied ? 'Copied!' : 'Copy failed');
+}
+
+function renderDashboardPreview() {
+  return `<div class="mock-window" inert aria-hidden="true">
     <aside class="mock-sidebar"><div class="mock-logo"><span></span>northstar</div><nav><a class="active">Overview</a><a>Projects</a><a>Calendar</a><a>Settings</a></nav><div class="mock-user"><b>AM</b><span>Avery Morgan<small>Pro account</small></span></div></aside>
-    <div class="mock-content"><header class="mock-topbar"><span class="mock-mobile-logo">northstar</span><div class="mock-search">Search anything <b>/</b></div><button class="mock-icon">&#9673;</button><b class="mock-avatar">AM</b></header><main><div class="mock-welcome"><div><span class="mock-kicker">Monday, October 21</span><h3>Welcome back, Avery</h3><p>Here is what is happening across your workspace.</p></div><button class="mock-button">New project <b>+</b></button></div><div class="mock-stats"><div><small>Active visitors</small><strong>2,481</strong><span class="positive">+12.8%</span></div><div><small>Projects shipped</small><strong>84</strong><span class="positive">+8.2%</span></div><div><small>Team progress</small><strong>92%</strong><span class="neutral">On track</span></div></div><div class="mock-lower"><div class="mock-chart"><div class="mock-section-title"><b>Weekly activity</b><span>Last 7 days &#8595;</span></div><div class="chart-bars">${[46, 70, 54, 88, 63, 78, 96].map((height, index) => `<i style="height:${height}%;opacity:${index === 6 ? 1 : .42 + index * .07}"></i>`).join('')}</div><div class="chart-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></div><div class="mock-activity"><div class="mock-section-title"><b>Recent activity</b><span>View all</span></div><p><i></i> Brand system updated <small>2m</small></p><p><i></i> New project created <small>1h</small></p><p><i></i> Invite sent to team <small>3h</small></p></div></div></main></div>
+    <div class="mock-content"><header class="mock-topbar"><span class="mock-mobile-logo">northstar</span><div class="mock-search">Search anything <b>/</b></div><button class="mock-icon">&#9673;</button><b class="mock-avatar">AM</b></header><div class="mock-main"><div class="mock-welcome"><div><span class="mock-kicker">Monday, October 21</span><h3>Welcome back, Avery</h3><p>Here is what is happening across your workspace.</p></div><button class="mock-button">New project <b>+</b></button></div><div class="mock-stats"><div><small>Active visitors</small><strong>2,481</strong><span class="positive">+12.8%</span></div><div><small>Projects shipped</small><strong>84</strong><span class="positive">+8.2%</span></div><div><small>Team progress</small><strong>92%</strong><span class="neutral">On track</span></div></div><div class="mock-lower"><div class="mock-chart"><div class="mock-section-title"><b>Weekly activity</b><span>Last 7 days &#8595;</span></div><div class="chart-bars">${[46, 70, 54, 88, 63, 78, 96].map((height, index) => `<i style="height:${height}%;opacity:${index === 6 ? 1 : .42 + index * .07}"></i>`).join('')}</div><div class="chart-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></div><div class="mock-activity"><div class="mock-section-title"><b>Recent activity</b><span>View all</span></div><p><i></i> Brand system updated <small>2m</small></p><p><i></i> New project created <small>1h</small></p><p><i></i> Invite sent to team <small>3h</small></p></div></div></div></div>
   </div>`;
 }
 
-function renderLandingPreview(roles) {
-  return `<div class="mock-window landing-window"><header class="landing-nav"><div class="mock-logo"><span></span>northstar</div><nav><a>Work</a><a>Studio</a><a>About</a></nav><button class="mock-outline">Get started <b>&#8599;</b></button></header><main class="landing-main"><span class="mock-kicker">Independent digital studio</span><h3>Ideas that move<br><em>people forward.</em></h3><p>We build thoughtful identities and digital experiences for ambitious teams with something to say.</p><button class="mock-button">Explore our work <b>&#8594;</b></button><div class="landing-features"><div><b>01</b><strong>Strategy</strong><span>Make the right thing first.</span></div><div><b>02</b><strong>Design</strong><span>Make it impossible to ignore.</span></div><div><b>03</b><strong>Systems</strong><span>Make it last and grow.</span></div></div></main><footer class="landing-footer"><span>Selected work / 2024</span><span>Scroll to discover &#8595;</span></footer></div>`;
+function renderLandingPreview() {
+  return `<div class="mock-window landing-window" inert aria-hidden="true"><header class="landing-nav"><div class="mock-logo"><span></span>northstar</div><nav><a>Work</a><a>Studio</a><a>About</a></nav><button class="mock-outline">Get started <b>&#8599;</b></button></header><div class="landing-main"><span class="mock-kicker">Independent digital studio</span><h3>Ideas that move<br><em>people forward.</em></h3><p>We build thoughtful identities and digital experiences for ambitious teams with something to say.</p><button class="mock-button">Explore our work <b>&#8594;</b></button><div class="landing-features"><div><b>01</b><strong>Strategy</strong><span>Make the right thing first.</span></div><div><b>02</b><strong>Design</strong><span>Make it impossible to ignore.</span></div><div><b>03</b><strong>Systems</strong><span>Make it last and grow.</span></div></div></div><footer class="landing-footer"><span>Selected work / 2024</span><span>Scroll to discover &#8595;</span></footer></div>`;
 }
 
-function renderCardPreview(roles) {
-  return `<div class="mock-window card-window"><header class="card-nav"><div class="mock-logo"><span></span>northstar</div><span>Collection 04 / 12</span><button class="mock-icon">&#8599;</button></header><main class="product-card"><div class="product-art"><span>Field<br>notes</span><i></i><b>04</b></div><div class="product-copy"><div><span class="mock-kicker">The essentials</span><h3>Make room<br>for better ideas.</h3><p>A considered collection of tools for the curious and creatively restless.</p></div><div class="product-meta"><span class="mock-tag">New collection</span><button class="mock-button">View details <b>&#8594;</b></button></div></div></main><footer class="card-footer"><span>Designed for everyday use</span><span>northstar / 2024</span></footer></div>`;
+function renderCardPreview() {
+  return `<div class="mock-window card-window" inert aria-hidden="true"><header class="card-nav"><div class="mock-logo"><span></span>northstar</div><span>Collection 04 / 12</span><button class="mock-icon">&#8599;</button></header><div class="product-card"><div class="product-art"><span>Field<br>notes</span><i></i><b>04</b></div><div class="product-copy"><div><span class="mock-kicker">The essentials</span><h3>Make room<br>for better ideas.</h3><p>A considered collection of tools for the curious and creatively restless.</p></div><div class="product-meta"><span class="mock-tag">New collection</span><button class="mock-button">View details <b>&#8594;</b></button></div></div></div><footer class="card-footer"><span>Designed for everyday use</span><span>northstar / 2024</span></footer></div>`;
 }
 
 function renderPalette() {
-  elements.paletteGrid.className = `palette-grid count-${state.colorCount}`;
-  elements.paletteGrid.innerHTML = state.colors.map((color, index) => `
+  const layoutCount = state.colors.length <= 3 ? 3 : state.colors.length === 4 ? 8 : state.colors.length === 5 ? 5 : state.colors.length <= 8 ? 8 : 12;
+  elements.paletteGrid.className = `palette-grid count-${layoutCount}`;
+  elements.paletteGrid.innerHTML = state.colors.map((color, index) => {
+    const hsl = rgbToHsl(color.red, color.green, color.blue);
+    return `
     <div class="color-card" style="animation-delay: ${index * 45}ms">
       <div class="swatch" style="background-color: ${color.hex}" aria-label="Color swatch ${color.hex}"></div>
       <div class="color-info">
         <button class="hex-button" type="button" data-copy-color="${color.hex}" aria-label="Copy ${color.hex}">${color.hex}</button>
         <div class="color-values">
-          <button class="format-button" type="button" data-copy-color="rgb(${color.red}, ${color.green}, ${color.blue})">RGB ${color.red}, ${color.green}, ${color.blue}</button><br>
-          <button class="format-button" type="button" data-copy-color="${rgbToHsl(color.red, color.green, color.blue).value}">${rgbToHsl(color.red, color.green, color.blue).label}</button>
+          <button class="format-button" type="button" data-copy-color="rgb(${color.red}, ${color.green}, ${color.blue})">RGB ${color.red}, ${color.green}, ${color.blue}</button>
+          <button class="format-button" type="button" data-copy-color="${hsl.value}">${hsl.label}</button>
         </div>
         <button class="copy-button" type="button" data-copy-color="${color.hex}">Copy</button>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 async function copyColor(hex, button) {
   const copied = await copyText(hex);
-  if (!copied) return;
-  const originalLabel = button.textContent;
-  button.textContent = 'Copied!';
-  button.classList.add('copied');
-  window.setTimeout(() => {
-    button.textContent = originalLabel;
-    button.classList.remove('copied');
-  }, 1400);
+  showCopyFeedback(button, button, copied ? 'Copied!' : 'Copy failed');
 }
 
 function generateCssVariables() {
@@ -797,48 +929,72 @@ function generateCssVariables() {
 
 async function copyCssVariables() {
   const copied = await copyText(generateCssVariables());
-  if (!copied) return;
   const label = elements.copyCssButton.querySelector('span');
-  const originalLabel = label.textContent;
-  label.textContent = 'Copied!';
-  window.setTimeout(() => { label.textContent = originalLabel; }, 1400);
+  showCopyFeedback(label, elements.copyCssButton, copied ? 'Copied!' : 'Copy failed');
 }
 
 async function copyText(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand below.
+    }
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
   try {
-    await navigator.clipboard.writeText(text);
-    return true;
+    return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    textarea.remove();
   }
 }
 
 function resetApp() {
+  activeLoadId += 1;
   if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
   state.image = null;
   state.imageUrl = null;
+  state.imageName = '';
   state.allColors = [];
   state.colors = [];
   state.algorithm = 'original';
   state.isHistoryPalette = false;
+  elements.resultStatus.textContent = 'Palette extracted';
+  updateCountButtons();
   updateAlgorithmButtons();
   elements.fileInput.value = '';
+  elements.imagePreview.removeAttribute('src');
+  elements.imagePreview.alt = '';
   elements.paletteGrid.innerHTML = '';
   elements.previewStage.innerHTML = '';
   elements.uiPreviewSection.hidden = true;
-  elements.gradientStage.innerHTML = '';
+  elements.gradientStage.style.background = '';
   elements.gradientSection.hidden = true;
   elements.resultView.hidden = true;
   elements.resultContent.hidden = true;
   elements.uploadView.hidden = false;
   clearError();
+  notifyStateChange();
 }
 
 elements.dropZone.addEventListener('click', () => elements.fileInput.click());
 elements.dropZone.addEventListener('keydown', event => {
   if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); elements.fileInput.click(); }
 });
-elements.fileInput.addEventListener('change', event => handleFile(event.target.files[0]));
+elements.fileInput.addEventListener('change', event => {
+  handleFile(event.target.files[0]);
+  event.target.value = '';
+});
 ['dragenter', 'dragover'].forEach(eventName => elements.dropZone.addEventListener(eventName, event => {
   event.preventDefault();
   elements.dropZone.classList.add('dragging');
@@ -875,8 +1031,6 @@ document.querySelectorAll('[data-gradient-direction]').forEach(button => button.
   renderGradient();
 }));
 document.querySelectorAll('[data-gradient-preset]').forEach(button => button.addEventListener('click', () => applyGradientPreset(button.dataset.gradientPreset)));
-elements.shuffleGradientButton = document.querySelector('#shuffleGradientButton');
-elements.swapGradientButton = document.querySelector('#swapGradientButton');
 elements.shuffleGradientButton.addEventListener('click', shuffleGradient);
 elements.swapGradientButton.addEventListener('click', swapGradientColors);
 elements.copyGradientButton.addEventListener('click', copyGradientCSS);
@@ -890,38 +1044,44 @@ elements.historyList.addEventListener('click', event => {
   const historyItem = event.target.closest('[data-history-index]');
   if (historyItem) restorePalette(Number(historyItem.dataset.historyIndex));
 });
-elements.historyList.addEventListener('keydown', event => {
-  if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-history-index]')) {
-    event.preventDefault();
-    restorePalette(Number(event.target.dataset.historyIndex));
-  }
-});
 elements.clearHistoryButton.addEventListener('click', () => { elements.historyConfirm.hidden = false; });
 elements.cancelClearButton.addEventListener('click', () => { elements.historyConfirm.hidden = true; });
 elements.confirmClearButton.addEventListener('click', clearPaletteHistory);
 document.querySelectorAll('[data-count]').forEach(button => button.addEventListener('click', () => {
+  if (button.disabled) return;
   state.colorCount = Number(button.dataset.count);
-  document.querySelectorAll('[data-count]').forEach(item => item.classList.toggle('selected', item === button));
+  updateCountButtons();
+  if (state.image && state.algorithm !== 'original') {
+    state.allColors = extractColorsByAlgorithm(state.image, state.algorithm, state.colorCount);
+  }
   updateDisplayedColors();
   renderPalette();
   renderPreview();
   resetGradient(state.colors);
+  notifyStateChange();
 }));
 document.querySelectorAll('[data-algorithm]').forEach(button => button.addEventListener('click', () => {
-  if (state.isHistoryPalette && button.dataset.algorithm !== 'original') return;
+  if (state.isHistoryPalette && button.dataset.algorithm !== state.algorithm) return;
   state.algorithm = button.dataset.algorithm;
   updateAlgorithmButtons();
   if (state.image) {
-    state.allColors = extractColorsByAlgorithm(state.image, state.algorithm, MASTER_COLOR_COUNT);
+    const targetCount = state.algorithm === 'original' ? MASTER_COLOR_COUNT : state.colorCount;
+    state.allColors = extractColorsByAlgorithm(state.image, state.algorithm, targetCount);
     updateDisplayedColors();
     renderPalette();
     renderPreview();
     resetGradient(state.colors);
+    if (state.colors.length) savePaletteToHistory(state.imageName);
+    notifyStateChange();
   }
 }));
 document.querySelectorAll('[data-preview-style]').forEach(button => button.addEventListener('click', () => {
   state.previewStyle = button.dataset.previewStyle;
-  document.querySelectorAll('[data-preview-style]').forEach(item => item.classList.toggle('selected', item === button));
+  document.querySelectorAll('[data-preview-style]').forEach(item => {
+    const isSelected = item === button;
+    item.classList.toggle('selected', isSelected);
+    item.setAttribute('aria-pressed', String(isSelected));
+  });
   renderPreview();
 }));
 elements.copyCssButton.addEventListener('click', copyCssVariables);

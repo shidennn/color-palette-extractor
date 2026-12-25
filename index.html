@@ -3,22 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#090b10">
+  <meta name="theme-color" content="#11110f">
   <title>Colorify - Image palette extractor</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="app-shell">
     <header class="site-header">
-      <a class="brand" href="." aria-label="Colorify home">
+      <a class="brand" href="#palette" aria-label="Colorify home">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
         <span>
           <strong>Colorify</strong>
           <small>Image palette extractor</small>
         </span>
       </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#palette" data-page="palette" aria-current="page">Palette</a>
+        <a href="#abstract" data-page="abstract">Abstract Art</a>
+      </nav>
     </header>
 
+    <div id="palettePage" class="palette-page">
     <main>
       <section id="uploadView" class="upload-view" aria-labelledby="pageTitle">
         <div class="intro-copy">
@@ -42,7 +47,7 @@
       <section id="resultView" class="result-view" aria-live="polite" hidden>
         <div class="result-toolbar">
           <div>
-            <p class="eyebrow"><span class="status-dot active"></span> Palette extracted</p>
+            <p class="eyebrow"><span class="status-dot"></span><span id="resultStatus">Palette extracted</span></p>
             <h1>Your image, <em>in color.</em></h1>
           </div>
           <button id="resetButton" class="text-button" type="button"><span aria-hidden="true">+</span> Upload another image</button>
@@ -64,15 +69,15 @@
               <div class="panel-heading"><h2>Color palette</h2></div>
               <div class="palette-controls">
                 <div class="count-control" role="group" aria-label="Number of colors">
-                  <button type="button" data-count="3">3</button>
-                  <button type="button" data-count="5" class="selected">5</button>
-                  <button type="button" data-count="8">8</button>
-                  <button type="button" data-count="12">12</button>
+                  <button type="button" data-count="3" aria-pressed="false">3</button>
+                  <button type="button" data-count="5" class="selected" aria-pressed="true">5</button>
+                  <button type="button" data-count="8" aria-pressed="false">8</button>
+                  <button type="button" data-count="12" aria-pressed="false">12</button>
                 </div>
                 <div class="algorithm-control" role="group" aria-label="Color extraction algorithm">
-                  <button type="button" data-algorithm="original" class="selected">Original</button>
-                  <button type="button" data-algorithm="kmeans">K-Means</button>
-                  <button type="button" data-algorithm="median-cut">Median Cut</button>
+                  <button type="button" data-algorithm="original" class="selected" aria-pressed="true">Original</button>
+                  <button type="button" data-algorithm="kmeans" aria-pressed="false">K-Means</button>
+                  <button type="button" data-algorithm="median-cut" aria-pressed="false">Median Cut</button>
                 </div>
               </div>
             </div>
@@ -94,9 +99,9 @@
           <span class="preview-using"><span id="previewColorDots" aria-hidden="true"></span>Using your palette</span>
           <div class="preview-style-control" role="group" aria-label="Preview style">
             <span>Preview style</span>
-            <button type="button" data-preview-style="dashboard" class="selected">Dashboard</button>
-            <button type="button" data-preview-style="landing">Landing</button>
-            <button type="button" data-preview-style="card">Card</button>
+            <button type="button" data-preview-style="dashboard" class="selected" aria-pressed="true">Dashboard</button>
+            <button type="button" data-preview-style="landing" aria-pressed="false">Landing</button>
+            <button type="button" data-preview-style="card" aria-pressed="false">Card</button>
           </div>
         </div>
       </div>
@@ -121,28 +126,28 @@
           <div class="gradient-control-group">
             <span class="gradient-label">Gradient type</span>
             <div class="gradient-segmented" role="group" aria-label="Gradient type">
-              <button type="button" data-gradient-type="linear" class="selected">Linear</button>
-              <button type="button" data-gradient-type="radial">Radial</button>
+              <button type="button" data-gradient-type="linear" class="selected" aria-pressed="true">Linear</button>
+              <button type="button" data-gradient-type="radial" aria-pressed="false">Radial</button>
             </div>
           </div>
           <div class="gradient-control-group">
             <span class="gradient-label">Colors</span>
             <div class="gradient-segmented" role="group" aria-label="Number of gradient colors">
-              <button type="button" data-gradient-count="2" class="selected">2</button>
-              <button type="button" data-gradient-count="3">3</button>
+              <button type="button" data-gradient-count="2" class="selected" aria-pressed="true">2</button>
+              <button type="button" data-gradient-count="3" aria-pressed="false">3</button>
             </div>
           </div>
           <div id="gradientDirectionGroup" class="gradient-control-group">
             <span class="gradient-label">Direction</span>
             <div class="direction-control" role="group" aria-label="Linear gradient direction">
-              <button type="button" data-gradient-direction="90deg" class="selected" aria-label="Right">&#8594;</button>
-              <button type="button" data-gradient-direction="135deg" aria-label="Down right">&#8600;</button>
-              <button type="button" data-gradient-direction="180deg" aria-label="Down">&#8595;</button>
-              <button type="button" data-gradient-direction="225deg" aria-label="Down left">&#8601;</button>
-              <button type="button" data-gradient-direction="270deg" aria-label="Left">&#8592;</button>
-              <button type="button" data-gradient-direction="315deg" aria-label="Up left">&#8598;</button>
-              <button type="button" data-gradient-direction="0deg" aria-label="Up">&#8593;</button>
-              <button type="button" data-gradient-direction="45deg" aria-label="Up right">&#8599;</button>
+              <button type="button" data-gradient-direction="90deg" class="selected" aria-pressed="true" aria-label="Right">&#8594;</button>
+              <button type="button" data-gradient-direction="135deg" aria-pressed="false" aria-label="Down right">&#8600;</button>
+              <button type="button" data-gradient-direction="180deg" aria-pressed="false" aria-label="Down">&#8595;</button>
+              <button type="button" data-gradient-direction="225deg" aria-pressed="false" aria-label="Down left">&#8601;</button>
+              <button type="button" data-gradient-direction="270deg" aria-pressed="false" aria-label="Left">&#8592;</button>
+              <button type="button" data-gradient-direction="315deg" aria-pressed="false" aria-label="Up left">&#8598;</button>
+              <button type="button" data-gradient-direction="0deg" aria-pressed="false" aria-label="Up">&#8593;</button>
+              <button type="button" data-gradient-direction="45deg" aria-pressed="false" aria-label="Up right">&#8599;</button>
             </div>
           </div>
         </div>
@@ -174,8 +179,170 @@
       <div id="historyList" class="history-list"></div>
       <p id="historyEmpty" class="history-empty">No palettes saved yet.</p>
     </section>
+    </div>
+
+    <section id="abstractPage" class="abstract-page" aria-labelledby="abstractTitle" hidden>
+      <div class="abstract-header">
+        <div>
+          <p class="eyebrow">Generative studio</p>
+          <h1 id="abstractTitle">Abstract <em>Art</em></h1>
+          <p class="abstract-subtitle">Turn your palette or your image into abstract artwork.</p>
+        </div>
+        <div class="abstract-header-actions">
+          <div class="abstract-mode-tabs" role="tablist" aria-label="Abstract art mode">
+            <button id="abstractTabPalette" type="button" role="tab" data-abstract-mode="palette" class="selected" aria-selected="true" aria-controls="abstractPalettePanel">Palette Mode</button>
+            <button id="abstractTabImage" type="button" role="tab" data-abstract-mode="image" aria-selected="false" aria-controls="abstractImagePanel">Image Mode</button>
+          </div>
+          <button id="abstractChangeImage" class="text-button abstract-change-button" type="button" hidden><span aria-hidden="true">+</span> Change image</button>
+        </div>
+      </div>
+
+      <input id="abstractFileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+      <p id="abstractErrorMessage" class="abstract-error" role="alert" hidden></p>
+
+      <div class="abstract-workspace">
+        <div class="abstract-preview-column">
+          <div class="panel-heading abstract-preview-heading">
+            <h2>Artwork Preview</h2>
+          </div>
+
+          <div class="abstract-stage">
+            <div id="abstractDropZone" class="drop-zone abstract-drop-zone" tabindex="0" role="button" aria-controls="abstractFileInput" aria-label="Upload an image for abstract art">
+              <div class="drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/><path d="M8 12.5h.01M16 12.5h.01" stroke-linecap="round"/></svg>
+              </div>
+              <h3>Drop your image here</h3>
+              <p>or <span>click to browse</span></p>
+              <div class="format-list"><span>PNG</span><span>JPG</span><span>WEBP</span></div>
+              <p id="abstractEmptyNote" class="abstract-empty-note" hidden>Restored palettes do not include the original image. Upload an image to use Image Mode.</p>
+            </div>
+
+            <div id="abstractCanvasFrame" class="abstract-canvas-frame" hidden>
+              <canvas id="abstractPaletteCanvas" class="abstract-canvas" aria-label="Generated fluid abstract artwork" hidden></canvas>
+              <canvas id="abstractImageCanvas" class="abstract-canvas" aria-label="Generated image abstract artwork" hidden></canvas>
+            </div>
+          </div>
+
+          <p id="abstractStatus" class="abstract-status" aria-live="polite"></p>
+        </div>
+
+        <aside class="abstract-controls-panel" aria-label="Artwork controls">
+          <fieldset id="abstractControlsFieldset" class="abstract-fieldset">
+            <div id="abstractPalettePanel" class="abstract-mode-panel" role="tabpanel" aria-labelledby="abstractTabPalette">
+              <div class="abstract-control-group">
+                <span class="abstract-label">Current palette</span>
+                <div id="abstractPaletteStrip" class="abstract-palette-strip" aria-label="Current palette colors"></div>
+              </div>
+
+              <div class="abstract-control-group">
+                <span class="abstract-label">Style</span>
+                <div class="abstract-segmented" role="group" aria-label="Artwork style">
+                  <button type="button" class="selected" aria-pressed="true" data-abstract-style="fluid">Fluid</button>
+                </div>
+              </div>
+
+              <div class="abstract-control-group abstract-sliders">
+                <div class="abstract-slider-row">
+                  <div class="abstract-slider-meta">
+                    <label for="abstractComplexity">Complexity</label>
+                    <output id="abstractComplexityValue" for="abstractComplexity">50</output>
+                  </div>
+                  <input id="abstractComplexity" type="range" min="0" max="100" step="1" value="50">
+                </div>
+
+                <div class="abstract-slider-row">
+                  <div class="abstract-slider-meta">
+                    <label for="abstractPaletteDistortion">Distortion</label>
+                    <output id="abstractPaletteDistortionValue" for="abstractPaletteDistortion">45</output>
+                  </div>
+                  <input id="abstractPaletteDistortion" type="range" min="0" max="100" step="1" value="45">
+                </div>
+
+                <div class="abstract-slider-row">
+                  <div class="abstract-slider-meta">
+                    <label for="abstractPaletteFlow">Flow</label>
+                    <output id="abstractPaletteFlowValue" for="abstractPaletteFlow">60</output>
+                  </div>
+                  <input id="abstractPaletteFlow" type="range" min="0" max="100" step="1" value="60">
+                </div>
+              </div>
+
+              <div class="abstract-control-group">
+                <label class="abstract-label" for="abstractPaletteSeed">Seed</label>
+                <div class="abstract-seed-row">
+                  <input id="abstractPaletteSeed" class="abstract-seed-input" type="number" min="0" max="999999" step="1" inputmode="numeric">
+                  <button type="button" class="abstract-random-seed" data-random-seed="palette">Random seed</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="abstractImagePanel" class="abstract-mode-panel" role="tabpanel" aria-labelledby="abstractTabImage" hidden>
+              <div class="abstract-control-group">
+                <span class="abstract-label">Source image</span>
+                <div class="abstract-image-summary">
+                  <span class="abstract-image-thumb-frame"><img id="abstractImageThumb" alt="" hidden></span>
+                  <span id="abstractImageName" class="abstract-image-name">No image loaded</span>
+                </div>
+              </div>
+
+              <div class="abstract-control-group abstract-sliders">
+                <div class="abstract-slider-row">
+                  <div class="abstract-slider-meta">
+                    <label for="abstractImageDistortion">Distortion</label>
+                    <output id="abstractImageDistortionValue" for="abstractImageDistortion">40</output>
+                  </div>
+                  <input id="abstractImageDistortion" type="range" min="0" max="100" step="1" value="40">
+                </div>
+
+                <div class="abstract-slider-row">
+                  <div class="abstract-slider-meta">
+                    <label for="abstractImageFlow">Flow</label>
+                    <output id="abstractImageFlowValue" for="abstractImageFlow">50</output>
+                  </div>
+                  <input id="abstractImageFlow" type="range" min="0" max="100" step="1" value="50">
+                </div>
+
+                <div class="abstract-slider-row">
+                  <div class="abstract-slider-meta">
+                    <label for="abstractImageSmoothness">Smoothness</label>
+                    <output id="abstractImageSmoothnessValue" for="abstractImageSmoothness">35</output>
+                  </div>
+                  <input id="abstractImageSmoothness" type="range" min="0" max="100" step="1" value="35">
+                </div>
+
+                <div class="abstract-slider-row">
+                  <div class="abstract-slider-meta">
+                    <label for="abstractImageDetail">Detail</label>
+                    <output id="abstractImageDetailValue" for="abstractImageDetail">60</output>
+                  </div>
+                  <input id="abstractImageDetail" type="range" min="0" max="100" step="1" value="60">
+                </div>
+              </div>
+
+              <div class="abstract-control-group">
+                <label class="abstract-label" for="abstractImageSeed">Seed</label>
+                <div class="abstract-seed-row">
+                  <input id="abstractImageSeed" class="abstract-seed-input" type="number" min="0" max="999999" step="1" inputmode="numeric">
+                  <button type="button" class="abstract-random-seed" data-random-seed="image">Random seed</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="abstract-actions">
+              <div class="abstract-actions-row">
+                <button id="abstractGenerateButton" class="abstract-action-button abstract-generate-button" type="button">Generate</button>
+                <button id="abstractRegenerateButton" class="abstract-action-button" type="button">Regenerate</button>
+              </div>
+              <button id="abstractDownloadButton" class="copy-css-button abstract-download-button" type="button" disabled><span>Download PNG</span><span class="button-arrow" aria-hidden="true">&#8595;</span></button>
+            </div>
+          </fieldset>
+        </aside>
+      </div>
+    </section>
 
   </div>
   <script src="script.js"></script>
+  <script src="abstract-engine.js"></script>
+  <script src="abstract.js"></script>
 </body>
 </html>

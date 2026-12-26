@@ -3,19 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#11110f">
-  <title>Colorify - Image palette extractor</title>
+  <meta name="theme-color" content="#20312f">
+  <title>Palex — Image palette extractor</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='9' fill='%2320312f'/%3E%3Cg transform='translate(4 1)'%3E%3Cpath fill='%23c24a35' d='M13 4 16 4.1 19.1 4.1 24.8 4.3 28 5.1 30.7 6.3 33.2 7.8 35.4 9.6 37.5 11.8 38.8 14.5 38.9 17.5 38.1 20.3 36.9 22.9 35.3 25.3 33.3 27.4 30.8 29 28.1 30.2 24.8 31.1 17.1 31.4 14 31.2 13.4 30.1 13.6 29.3 13.2 28.4 13.4 27.6 12.9 26.7 13.4 25.8 13.2 25 13.6 24.1 13.5 23.3 14 22.7 16.9 22.7 24.1 22.4 25.5 21.8 26.9 21.1 28.2 20.4 29.2 19.7 29.8 18.9 30.1 18.2 30.1 17.5 29.9 16.9 29.7 16.1 29.2 15.3 28.4 14.4 27.1 13.5 25.6 12.8 24.1 12.3 18.9 12.3 16 12.6 13 12.7 12.6 11.5 12.7 10.5 12.5 9.4 12.6 8.3 12.5 7.2 12.8 6.2 12.7 5.1Z'/%3E%3Cpath fill='%23d9a24e' d='M19.4 4.7 19.5 6.5 19.6 8.3 19.6 10.1 19.8 12 20.1 13.8 20.2 15.7 20.2 17.5 20 19.4 20 21.3 19.9 23.1 19.8 25 19.7 26.8 19.7 28.7 19.7 30.5 19.7 32.3 19.7 34.1 19.9 36 19.9 37.7 19.8 39.5 19.7 41.3 18.4 41.8 17.5 41.5 16.5 43.6 15.7 42.4 14.8 43.5 14 42.5 13.1 43.4 12.2 42.1 11.3 44.2 10.5 42.1 9.6 42.8 8.5 40.7 8.5 38.9 8.6 37.1 8.7 35.2 8.8 33.4 8.9 31.6 9.2 29.9 9.7 28.1 10 26.4 10.1 24.6 10.2 22.9 10.3 21.1 10.3 19.4 10.2 17.7 10.2 15.9 10.1 14.2 10 12.4 9.8 10.7 9.7 8.9 9.4 7.1 9.2 5.3 10.5 4.2 11.8 4.5 13.1 4.1 14.5 4.3 15.7 3.7 17.1 4 18.4 3.6Z'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="paint.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="app-shell">
     <header class="site-header">
-      <a class="brand" href="#palette" aria-label="Colorify home">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>
-          <strong>Colorify</strong>
-          <small>Image palette extractor</small>
-        </span>
+      <a class="brand" href="#palette" aria-label="Palex home">
+        <svg class="brand-mark" viewBox="6 1 32 45" aria-hidden="true"><path class="brand-bowl" d="M13 4 16 4.1 19.1 4.1 24.8 4.3 28 5.1 30.7 6.3 33.2 7.8 35.4 9.6 37.5 11.8 38.8 14.5 38.9 17.5 38.1 20.3 36.9 22.9 35.3 25.3 33.3 27.4 30.8 29 28.1 30.2 24.8 31.1 17.1 31.4 14 31.2 13.4 30.1 13.6 29.3 13.2 28.4 13.4 27.6 12.9 26.7 13.4 25.8 13.2 25 13.6 24.1 13.5 23.3 14 22.7 16.9 22.7 24.1 22.4 25.5 21.8 26.9 21.1 28.2 20.4 29.2 19.7 29.8 18.9 30.1 18.2 30.1 17.5 29.9 16.9 29.7 16.1 29.2 15.3 28.4 14.4 27.1 13.5 25.6 12.8 24.1 12.3 18.9 12.3 16 12.6 13 12.7 12.6 11.5 12.7 10.5 12.5 9.4 12.6 8.3 12.5 7.2 12.8 6.2 12.7 5.1Z"/><path class="brand-stem" d="M19.4 4.7 19.5 6.5 19.6 8.3 19.6 10.1 19.8 12 20.1 13.8 20.2 15.7 20.2 17.5 20 19.4 20 21.3 19.9 23.1 19.8 25 19.7 26.8 19.7 28.7 19.7 30.5 19.7 32.3 19.7 34.1 19.9 36 19.9 37.7 19.8 39.5 19.7 41.3 18.4 41.8 17.5 41.5 16.5 43.6 15.7 42.4 14.8 43.5 14 42.5 13.1 43.4 12.2 42.1 11.3 44.2 10.5 42.1 9.6 42.8 8.5 40.7 8.5 38.9 8.6 37.1 8.7 35.2 8.8 33.4 8.9 31.6 9.2 29.9 9.7 28.1 10 26.4 10.1 24.6 10.2 22.9 10.3 21.1 10.3 19.4 10.2 17.7 10.2 15.9 10.1 14.2 10 12.4 9.8 10.7 9.7 8.9 9.4 7.1 9.2 5.3 10.5 4.2 11.8 4.5 13.1 4.1 14.5 4.3 15.7 3.7 17.1 4 18.4 3.6Z"/></svg>
+        <span class="brand-name">Palex</span>
       </a>
       <nav class="site-nav" aria-label="Primary">
         <a href="#palette" data-page="palette" aria-current="page">Palette</a>
@@ -24,112 +23,221 @@
     </header>
 
     <div id="palettePage" class="palette-page">
-    <main>
-      <section id="uploadView" class="upload-view" aria-labelledby="pageTitle">
-        <div class="intro-copy">
-          <p class="eyebrow">A quieter way to find your palette</p>
-          <h1 id="pageTitle">Find the colors<br><em>inside your image.</em></h1>
-          <p class="intro-text">Extract a focused, ready-to-use palette from any visual. Everything happens locally in your browser.</p>
-        </div>
-
-        <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-controls="fileInput" aria-label="Upload an image">
-          <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-          <div class="drop-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/><path d="M8 12.5h.01M16 12.5h.01" stroke-linecap="round"/></svg>
-          </div>
-          <h2>Drop your image here</h2>
-          <p>or <span>click to browse</span></p>
-          <div class="format-list"><span>PNG</span><span>JPG</span><span>WEBP</span></div>
-        </div>
-        <p id="errorMessage" class="error-message" role="alert" hidden></p>
-      </section>
-
-      <section id="resultView" class="result-view" aria-live="polite" hidden>
-        <div class="result-toolbar">
-          <div>
-            <p class="eyebrow"><span class="status-dot"></span><span id="resultStatus">Palette extracted</span></p>
-            <h1>Your image, <em>in color.</em></h1>
-          </div>
-          <button id="resetButton" class="text-button" type="button"><span aria-hidden="true">+</span> Upload another image</button>
-        </div>
-
-        <div id="analysisState" class="analysis-state" hidden>
-          <span class="loader"></span> Analyzing image...
-        </div>
-
-        <div id="resultContent" class="result-grid" hidden>
-          <article id="imagePreviewPanel" class="preview-panel panel">
-            <div class="panel-heading"><h2>Image preview</h2></div>
-            <div class="image-frame"><img id="imagePreview" alt="Uploaded image preview"></div>
-            <div class="image-meta"><span id="imageName">image.jpg</span><span id="imageDimensions">-- x --</span></div>
-          </article>
-
-          <article class="palette-panel panel">
-            <div class="palette-heading">
-              <div class="panel-heading"><h2>Color palette</h2></div>
-              <div class="palette-controls">
-                <div class="count-control" role="group" aria-label="Number of colors">
-                  <button type="button" data-count="3" aria-pressed="false">3</button>
-                  <button type="button" data-count="5" class="selected" aria-pressed="true">5</button>
-                  <button type="button" data-count="8" aria-pressed="false">8</button>
-                  <button type="button" data-count="12" aria-pressed="false">12</button>
-                </div>
-                <div class="algorithm-control" role="group" aria-label="Color extraction algorithm">
-                  <button type="button" data-algorithm="original" class="selected" aria-pressed="true">Original</button>
-                  <button type="button" data-algorithm="kmeans" aria-pressed="false">K-Means</button>
-                  <button type="button" data-algorithm="median-cut" aria-pressed="false">Median Cut</button>
+      <main>
+        <section id="uploadView" class="upload-view" aria-labelledby="pageTitle">
+          <div class="hero-grid">
+            <div id="dropZone" class="drop-zone paper-frame" tabindex="0" role="button" aria-controls="fileInput" aria-label="Drop your picture here or click to browse">
+              <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+              <div class="drop-art">
+                <svg viewBox="0 0 600 420" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Drawing of a lake at dusk">
+<rect width="600" height="420" fill="#d9a24e"/><path d="M0 0h600v118C470 92 380 150 250 122S70 96 0 128z" fill="#e4b566"/>
+<circle cx="408" cy="150" r="54" fill="#f0dcbc"/><path d="M0 214 86 142l58 44 82-96 104 118 52-38 92 66 126-70v120H0z" fill="#8ea79b"/>
+<path d="m226 90 104 118-46 6-40-52-22 34-48-4z" fill="#a9bdb0"/><path d="M0 240c110-34 190-8 300 0s210-26 300-6v60H0z" fill="#5d7f7c"/>
+<rect y="272" width="600" height="148" fill="#2c5360"/><path d="M360 280h98l-14 8h-70zM372 298h76l-16 7h-44zM350 318h110l-22 8h-66zM384 342h52l-12 7h-28z" fill="#f0dcbc" opacity=".85"/>
+<path d="M0 420V300c60-14 120 6 170 34s120 38 180 86z" fill="#1d3740"/><path d="M96 306v-62l46-30 46 30v78z" fill="#c24a35"/><path d="m84 250 58-42 58 42-8 9-50-36-50 36z" fill="#7d2d22"/>
+<rect x="126" y="262" width="24" height="30" fill="#f0dcbc"/><path d="M40 330c-4-60 6-120 14-150 12 34 18 96 14 154z" fill="#12262d"/><path d="M212 356c-2-40 4-76 10-96 9 24 13 62 10 100z" fill="#12262d"/></svg>
+                <div class="drop-label">
+                  <span class="drop-label-idle">Drop your picture here</span>
+                  <span class="drop-label-drag" aria-hidden="true">Drop it</span>
+                  <span class="drop-label-sub">or click to browse. PNG, JPG or WEBP</span>
                 </div>
               </div>
             </div>
-            <div id="paletteGrid" class="palette-grid"></div>
-            <button id="copyCssButton" class="copy-css-button" type="button"><span>Copy CSS variables</span><span class="button-arrow" aria-hidden="true">&#8594;</span></button>
-          </article>
-        </div>
-      </section>
-    </main>
 
-    <section id="uiPreviewSection" class="ui-preview-section" aria-labelledby="uiPreviewTitle" hidden>
-      <div class="ui-preview-heading">
-        <div>
-          <p class="eyebrow">A practical glimpse</p>
-          <h2 id="uiPreviewTitle">Preview as UI</h2>
-          <p>See how your palette works in a real interface.</p>
+            <div class="hero-copy">
+              <h1 id="pageTitle">Love the colors? Take them.</h1>
+              <p class="intro-text">Drop in a drawing or a photo and get its palette as HEX, RGB and HSL. The picture stays on your computer.</p>
+              <div class="hero-actions">
+                <button id="choosePictureButton" class="button-primary" type="button">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
+                  <span>Choose a picture</span>
+                </button>
+              </div>
+              <p id="errorMessage" class="error-message" role="alert" hidden></p>
+            </div>
+          </div>
+
+          <div class="example-samples">
+            <p class="samples-caption">Colors from the example drawing</p>
+            <div id="examplePaletteGrid" class="palette-grid count-5">
+              <div class="color-card">
+                <div class="swatch-wrap" style="--swatch-brush: var(--brush-1)">
+                  <div class="swatch" style="background-color: #D9A24E" data-swatch-hex="#D9A24E" aria-label="Color swatch #D9A24E"></div>
+                </div>
+                <div class="color-info">
+                  <button class="hex-button" type="button" data-copy-color="#D9A24E" aria-label="Copy #D9A24E">#D9A24E</button>
+                  <div class="color-values">
+                    <button class="format-button" type="button" data-copy-color="rgb(217, 162, 78)">RGB 217, 162, 78</button>
+                    <button class="format-button" type="button" data-copy-color="hsl(36, 65%, 58%)">HSL 36°, 65%, 58%</button>
+                  </div>
+                  <button class="copy-button button-quiet" type="button" data-copy-color="#D9A24E">Copy</button>
+                </div>
+              </div>
+
+              <div class="color-card">
+                <div class="swatch-wrap" style="--swatch-brush: var(--brush-2)">
+                  <div class="swatch" style="background-color: #C24A35" data-swatch-hex="#C24A35" aria-label="Color swatch #C24A35"></div>
+                </div>
+                <div class="color-info">
+                  <button class="hex-button" type="button" data-copy-color="#C24A35" aria-label="Copy #C24A35">#C24A35</button>
+                  <div class="color-values">
+                    <button class="format-button" type="button" data-copy-color="rgb(194, 74, 53)">RGB 194, 74, 53</button>
+                    <button class="format-button" type="button" data-copy-color="hsl(9, 57%, 48%)">HSL 9°, 57%, 48%</button>
+                  </div>
+                  <button class="copy-button button-quiet" type="button" data-copy-color="#C24A35">Copy</button>
+                </div>
+              </div>
+
+              <div class="color-card">
+                <div class="swatch-wrap" style="--swatch-brush: var(--brush-3)">
+                  <div class="swatch" style="background-color: #2C5360" data-swatch-hex="#2C5360" aria-label="Color swatch #2C5360"></div>
+                </div>
+                <div class="color-info">
+                  <button class="hex-button" type="button" data-copy-color="#2C5360" aria-label="Copy #2C5360">#2C5360</button>
+                  <div class="color-values">
+                    <button class="format-button" type="button" data-copy-color="rgb(44, 83, 96)">RGB 44, 83, 96</button>
+                    <button class="format-button" type="button" data-copy-color="hsl(195, 37%, 27%)">HSL 195°, 37%, 27%</button>
+                  </div>
+                  <button class="copy-button button-quiet" type="button" data-copy-color="#2C5360">Copy</button>
+                </div>
+              </div>
+
+              <div class="color-card">
+                <div class="swatch-wrap" style="--swatch-brush: var(--brush-4)">
+                  <div class="swatch" style="background-color: #8EA79B" data-swatch-hex="#8EA79B" aria-label="Color swatch #8EA79B"></div>
+                </div>
+                <div class="color-info">
+                  <button class="hex-button" type="button" data-copy-color="#8EA79B" aria-label="Copy #8EA79B">#8EA79B</button>
+                  <div class="color-values">
+                    <button class="format-button" type="button" data-copy-color="rgb(142, 167, 155)">RGB 142, 167, 155</button>
+                    <button class="format-button" type="button" data-copy-color="hsl(151, 12%, 61%)">HSL 151°, 12%, 61%</button>
+                  </div>
+                  <button class="copy-button button-quiet" type="button" data-copy-color="#8EA79B">Copy</button>
+                </div>
+              </div>
+
+              <div class="color-card">
+                <div class="swatch-wrap" style="--swatch-brush: var(--brush-5)">
+                  <div class="swatch" style="background-color: #F0DCBC" data-swatch-hex="#F0DCBC" aria-label="Color swatch #F0DCBC"></div>
+                </div>
+                <div class="color-info">
+                  <button class="hex-button" type="button" data-copy-color="#F0DCBC" aria-label="Copy #F0DCBC">#F0DCBC</button>
+                  <div class="color-values">
+                    <button class="format-button" type="button" data-copy-color="rgb(240, 220, 188)">RGB 240, 220, 188</button>
+                    <button class="format-button" type="button" data-copy-color="hsl(37, 63%, 84%)">HSL 37°, 63%, 84%</button>
+                  </div>
+                  <button class="copy-button button-quiet" type="button" data-copy-color="#F0DCBC">Copy</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="resultView" class="result-view" aria-labelledby="resultTitle" hidden>
+          <p id="resultStatus" class="sr-only" aria-live="polite">Palette extracted</p>
+
+          <div id="analysisState" class="analysis-state" hidden>
+            <span class="loader" aria-hidden="true"></span>
+            <span>Analyzing picture...</span>
+          </div>
+
+          <div id="resultContent" class="result-content" hidden>
+            <div class="hero-grid result-hero">
+              <div id="imagePreviewPanel" class="preview-panel">
+                <div class="image-frame paper-frame">
+                  <img id="imagePreview" alt="Uploaded picture preview">
+                </div>
+                <div class="image-meta">
+                  <span id="imageName">image.jpg</span>
+                  <span id="imageDimensions">-- × --</span>
+                </div>
+              </div>
+
+              <div class="hero-copy result-copy">
+                <h1 id="resultTitle">Five colors from your picture</h1>
+                <p id="restoredNote" class="restored-note" hidden>Restored from history. The original picture is not stored.</p>
+
+                <div class="palette-controls">
+                  <div class="count-control" role="group" aria-label="Number of colors">
+                    <button type="button" data-count="3" aria-pressed="false">3</button>
+                    <button type="button" data-count="5" class="selected" aria-pressed="true">5</button>
+                    <button type="button" data-count="8" aria-pressed="false">8</button>
+                    <button type="button" data-count="12" aria-pressed="false">12</button>
+                  </div>
+                  <div class="algorithm-control" role="group" aria-label="Color extraction algorithm">
+                    <button type="button" data-algorithm="original" class="selected" aria-pressed="true">Original</button>
+                    <button type="button" data-algorithm="kmeans" aria-pressed="false">K-Means</button>
+                    <button type="button" data-algorithm="median-cut" aria-pressed="false">Median Cut</button>
+                  </div>
+                </div>
+
+                <div class="result-actions">
+                  <button id="copyCssButton" class="button-primary copy-css-button" type="button">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>Copy CSS variables</span>
+                  </button>
+                  <button id="resetButton" class="button-secondary" type="button">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    <span>New picture</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div id="paletteGrid" class="palette-grid"></div>
+          </div>
+        </section>
+      </main>
+
+      <section id="historySection" class="history-section" aria-labelledby="historyTitle">
+        <div class="section-heading">
+          <h2 id="historyTitle">Saved palettes</h2>
+          <button id="clearHistoryButton" class="button-quiet history-action" type="button" hidden>Clear history</button>
         </div>
-        <div class="preview-toolbar">
-          <span class="preview-using"><span id="previewColorDots" aria-hidden="true"></span>Using your palette</span>
+        <div id="historyConfirm" class="history-confirm" role="alertdialog" aria-label="Confirm clearing palette history" hidden>
+          <span>Clear all saved palettes?</span>
+          <button id="confirmClearButton" class="button-quiet is-danger" type="button">Clear</button>
+          <button id="cancelClearButton" class="button-quiet" type="button">Cancel</button>
+        </div>
+        <div id="historyList" class="history-list"></div>
+        <p id="historyEmpty" class="history-empty">Palettes you extract are saved here, on this computer.</p>
+      </section>
+
+      <section id="uiPreviewSection" class="ui-preview-section" aria-labelledby="uiPreviewTitle" hidden>
+        <div class="section-heading">
+          <div>
+            <h2 id="uiPreviewTitle">Preview as UI</h2>
+            <p class="section-subtitle">Your palette in a real interface.</p>
+          </div>
           <div class="preview-style-control" role="group" aria-label="Preview style">
-            <span>Preview style</span>
             <button type="button" data-preview-style="dashboard" class="selected" aria-pressed="true">Dashboard</button>
             <button type="button" data-preview-style="landing" aria-pressed="false">Landing</button>
             <button type="button" data-preview-style="card" aria-pressed="false">Card</button>
           </div>
         </div>
-      </div>
-      <div id="previewStage" class="preview-stage" aria-live="polite"></div>
-    </section>
+        <div class="paper-frame preview-frame">
+          <div id="previewStage" class="preview-stage" aria-live="polite"></div>
+        </div>
+      </section>
 
-    <section id="gradientSection" class="gradient-section" aria-labelledby="gradientTitle" hidden>
-      <div class="gradient-heading">
-        <div>
-          <p class="eyebrow">A new way to blend</p>
-          <h2 id="gradientTitle">Gradient Generator</h2>
-          <p>Turn your palette into a gradient.</p>
+      <section id="gradientSection" class="gradient-section" aria-labelledby="gradientTitle" hidden>
+        <div class="section-heading">
+          <h2 id="gradientTitle">Gradient</h2>
         </div>
-        <div class="gradient-heading-actions">
-          <button id="shuffleGradientButton" class="gradient-action" type="button">Shuffle <span aria-hidden="true">&#8594;</span></button>
-          <button id="swapGradientButton" class="gradient-action" type="button">Swap <span aria-hidden="true">&#8596;</span></button>
+
+        <div class="paper-frame gradient-frame">
+          <div id="gradientStage" class="gradient-stage"></div>
         </div>
-      </div>
-      <div id="gradientStage" class="gradient-stage"></div>
-      <div class="gradient-workspace">
-        <div class="gradient-controls">
+
+        <div class="gradient-controls-row">
           <div class="gradient-control-group">
-            <span class="gradient-label">Gradient type</span>
+            <span class="gradient-label">Type</span>
             <div class="gradient-segmented" role="group" aria-label="Gradient type">
               <button type="button" data-gradient-type="linear" class="selected" aria-pressed="true">Linear</button>
               <button type="button" data-gradient-type="radial" aria-pressed="false">Radial</button>
             </div>
           </div>
+
           <div class="gradient-control-group">
             <span class="gradient-label">Colors</span>
             <div class="gradient-segmented" role="group" aria-label="Number of gradient colors">
@@ -137,63 +245,74 @@
               <button type="button" data-gradient-count="3" aria-pressed="false">3</button>
             </div>
           </div>
+
+          <div class="gradient-control-group">
+            <span class="gradient-label">Presets</span>
+            <div class="gradient-presets" role="group" aria-label="Gradient presets">
+              <button type="button" class="preset-button" data-gradient-preset="soft">Soft</button>
+              <button type="button" class="preset-button" data-gradient-preset="contrast">Contrast</button>
+              <button type="button" class="preset-button" data-gradient-preset="sunset">Sunset</button>
+              <button type="button" class="preset-button" data-gradient-preset="deep">Deep</button>
+            </div>
+          </div>
+
           <div id="gradientDirectionGroup" class="gradient-control-group">
             <span class="gradient-label">Direction</span>
             <div class="direction-control" role="group" aria-label="Linear gradient direction">
-              <button type="button" data-gradient-direction="90deg" class="selected" aria-pressed="true" aria-label="Right">&#8594;</button>
-              <button type="button" data-gradient-direction="135deg" aria-pressed="false" aria-label="Down right">&#8600;</button>
-              <button type="button" data-gradient-direction="180deg" aria-pressed="false" aria-label="Down">&#8595;</button>
-              <button type="button" data-gradient-direction="225deg" aria-pressed="false" aria-label="Down left">&#8601;</button>
-              <button type="button" data-gradient-direction="270deg" aria-pressed="false" aria-label="Left">&#8592;</button>
-              <button type="button" data-gradient-direction="315deg" aria-pressed="false" aria-label="Up left">&#8598;</button>
-              <button type="button" data-gradient-direction="0deg" aria-pressed="false" aria-label="Up">&#8593;</button>
-              <button type="button" data-gradient-direction="45deg" aria-pressed="false" aria-label="Up right">&#8599;</button>
+              <button type="button" class="button-icon selected" data-gradient-direction="90deg" aria-pressed="true" aria-label="Right"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
+              <button type="button" class="button-icon" data-gradient-direction="135deg" aria-pressed="false" aria-label="Down right"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
+              <button type="button" class="button-icon" data-gradient-direction="180deg" aria-pressed="false" aria-label="Down"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
+              <button type="button" class="button-icon" data-gradient-direction="225deg" aria-pressed="false" aria-label="Down left"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
+              <button type="button" class="button-icon" data-gradient-direction="270deg" aria-pressed="false" aria-label="Left"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
+              <button type="button" class="button-icon" data-gradient-direction="315deg" aria-pressed="false" aria-label="Up left"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
+              <button type="button" class="button-icon" data-gradient-direction="0deg" aria-pressed="false" aria-label="Up"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
+              <button type="button" class="button-icon" data-gradient-direction="45deg" aria-pressed="false" aria-label="Up right"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg></button>
             </div>
           </div>
         </div>
-        <div class="gradient-selection">
-          <div class="gradient-selection-header"><span class="gradient-label">Choose colors</span><span id="gradientSelectionHint">Select 2 colors</span></div>
-          <div id="gradientColorSelectors" class="gradient-color-selectors"></div>
-        </div>
-      </div>
-      <div class="gradient-output">
-        <div><span class="gradient-label">Generated CSS</span><code id="gradientCssOutput"></code></div>
-        <button id="copyGradientButton" class="copy-gradient-button" type="button"><span>Copy CSS</span><span aria-hidden="true">&#8594;</span></button>
-      </div>
-      <div class="gradient-presets"><span class="gradient-label">Presets</span><button type="button" data-gradient-preset="soft">Soft</button><button type="button" data-gradient-preset="contrast">Contrast</button><button type="button" data-gradient-preset="sunset">Sunset</button><button type="button" data-gradient-preset="deep">Deep</button></div>
-    </section>
 
-    <section id="historySection" class="history-section" aria-labelledby="historyTitle">
-      <div class="history-heading">
-        <div>
-          <p class="eyebrow">Your saved explorations</p>
-          <h2 id="historyTitle">Palette History</h2>
+        <div class="gradient-colors-bar">
+          <div class="gradient-selection">
+            <span id="gradientSelectionHint" class="sr-only">Select 2 colors</span>
+            <div id="gradientColorSelectors" class="gradient-color-selectors"></div>
+          </div>
+          <div class="gradient-actions">
+            <button id="shuffleGradientButton" class="button-secondary" type="button">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+              <span>Shuffle</span>
+            </button>
+            <button id="swapGradientButton" class="button-secondary" type="button">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16 3 12l4-4M3 12h18M17 8l4 4-4 4"/></svg>
+              <span>Swap</span>
+            </button>
+          </div>
         </div>
-        <button id="clearHistoryButton" class="history-action" type="button" hidden>Clear history</button>
-      </div>
-      <div id="historyConfirm" class="history-confirm" role="alertdialog" aria-label="Confirm clearing palette history" hidden>
-        <span>Clear all saved palettes?</span>
-        <button id="confirmClearButton" type="button">Clear</button>
-        <button id="cancelClearButton" type="button">Cancel</button>
-      </div>
-      <div id="historyList" class="history-list"></div>
-      <p id="historyEmpty" class="history-empty">No palettes saved yet.</p>
-    </section>
+
+        <div class="gradient-output">
+          <code id="gradientCssOutput"></code>
+          <button id="copyGradientButton" class="button-primary copy-gradient-button" type="button">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>Copy CSS</span>
+          </button>
+        </div>
+      </section>
     </div>
 
     <section id="abstractPage" class="abstract-page" aria-labelledby="abstractTitle" hidden>
       <div class="abstract-header">
         <div>
-          <p class="eyebrow">Generative studio</p>
-          <h1 id="abstractTitle">Abstract <em>Art</em></h1>
-          <p class="abstract-subtitle">Turn your palette or your image into abstract artwork.</p>
+          <h1 id="abstractTitle">Abstract Art</h1>
+          <p class="abstract-subtitle">Turn your palette or your picture into abstract artwork.</p>
         </div>
         <div class="abstract-header-actions">
           <div class="abstract-mode-tabs" role="tablist" aria-label="Abstract art mode">
             <button id="abstractTabPalette" type="button" role="tab" data-abstract-mode="palette" class="selected" aria-selected="true" aria-controls="abstractPalettePanel">Palette Mode</button>
             <button id="abstractTabImage" type="button" role="tab" data-abstract-mode="image" aria-selected="false" aria-controls="abstractImagePanel">Image Mode</button>
           </div>
-          <button id="abstractChangeImage" class="text-button abstract-change-button" type="button" hidden><span aria-hidden="true">+</span> Change image</button>
+          <button id="abstractChangeImage" class="button-secondary abstract-change-button" type="button" hidden>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Change image</span>
+          </button>
         </div>
       </div>
 
@@ -202,22 +321,21 @@
 
       <div class="abstract-workspace">
         <div class="abstract-preview-column">
-          <div class="panel-heading abstract-preview-heading">
-            <h2>Artwork Preview</h2>
-          </div>
+          <h2 class="sr-only">Artwork Preview</h2>
 
           <div class="abstract-stage">
-            <div id="abstractDropZone" class="drop-zone abstract-drop-zone" tabindex="0" role="button" aria-controls="abstractFileInput" aria-label="Upload an image for abstract art">
-              <div class="drop-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/><path d="M8 12.5h.01M16 12.5h.01" stroke-linecap="round"/></svg>
+            <div id="abstractDropZone" class="drop-zone abstract-drop-zone paper-frame" tabindex="0" role="button" aria-controls="abstractFileInput" aria-label="Upload a picture for abstract art">
+              <div class="abstract-drop-well">
+                <div class="drop-label">
+                  <span class="drop-label-idle">Drop your picture here</span>
+                  <span class="drop-label-drag" aria-hidden="true">Drop it</span>
+                  <span class="drop-label-sub">or click to browse. PNG, JPG or WEBP</span>
+                </div>
+                <p id="abstractEmptyNote" class="abstract-empty-note" hidden>Restored palettes do not include the original picture. Upload a picture to use Image Mode.</p>
               </div>
-              <h3>Drop your image here</h3>
-              <p>or <span>click to browse</span></p>
-              <div class="format-list"><span>PNG</span><span>JPG</span><span>WEBP</span></div>
-              <p id="abstractEmptyNote" class="abstract-empty-note" hidden>Restored palettes do not include the original image. Upload an image to use Image Mode.</p>
             </div>
 
-            <div id="abstractCanvasFrame" class="abstract-canvas-frame" hidden>
+            <div id="abstractCanvasFrame" class="abstract-canvas-frame paper-frame" hidden>
               <canvas id="abstractPaletteCanvas" class="abstract-canvas" aria-label="Generated fluid abstract artwork" hidden></canvas>
               <canvas id="abstractImageCanvas" class="abstract-canvas" aria-label="Generated image abstract artwork" hidden></canvas>
             </div>
@@ -250,7 +368,12 @@
                     <label for="abstractComplexity">Complexity</label>
                     <output id="abstractComplexityValue" for="abstractComplexity">50</output>
                   </div>
-                  <input id="abstractComplexity" type="range" min="0" max="100" step="1" value="50">
+                  <div class="slider">
+                    <span class="slider-track" aria-hidden="true"></span>
+                    <span class="slider-fill" aria-hidden="true"></span>
+                    <span class="slider-knob" aria-hidden="true"></span>
+                    <input id="abstractComplexity" type="range" min="0" max="100" step="1" value="50">
+                  </div>
                 </div>
 
                 <div class="abstract-slider-row">
@@ -258,7 +381,12 @@
                     <label for="abstractPaletteDistortion">Distortion</label>
                     <output id="abstractPaletteDistortionValue" for="abstractPaletteDistortion">45</output>
                   </div>
-                  <input id="abstractPaletteDistortion" type="range" min="0" max="100" step="1" value="45">
+                  <div class="slider">
+                    <span class="slider-track" aria-hidden="true"></span>
+                    <span class="slider-fill" aria-hidden="true"></span>
+                    <span class="slider-knob" aria-hidden="true"></span>
+                    <input id="abstractPaletteDistortion" type="range" min="0" max="100" step="1" value="45">
+                  </div>
                 </div>
 
                 <div class="abstract-slider-row">
@@ -266,7 +394,12 @@
                     <label for="abstractPaletteFlow">Flow</label>
                     <output id="abstractPaletteFlowValue" for="abstractPaletteFlow">60</output>
                   </div>
-                  <input id="abstractPaletteFlow" type="range" min="0" max="100" step="1" value="60">
+                  <div class="slider">
+                    <span class="slider-track" aria-hidden="true"></span>
+                    <span class="slider-fill" aria-hidden="true"></span>
+                    <span class="slider-knob" aria-hidden="true"></span>
+                    <input id="abstractPaletteFlow" type="range" min="0" max="100" step="1" value="60">
+                  </div>
                 </div>
               </div>
 
@@ -274,17 +407,20 @@
                 <label class="abstract-label" for="abstractPaletteSeed">Seed</label>
                 <div class="abstract-seed-row">
                   <input id="abstractPaletteSeed" class="abstract-seed-input" type="number" min="0" max="999999" step="1" inputmode="numeric">
-                  <button type="button" class="abstract-random-seed" data-random-seed="palette">Random seed</button>
+                  <button type="button" class="button-secondary abstract-random-seed" data-random-seed="palette">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16m0 5v-5h5M3 12a9 9 0 0 1 15.5-6.3L21 8m0-5v5h-5"/></svg>
+                    <span>Random seed</span>
+                  </button>
                 </div>
               </div>
             </div>
 
             <div id="abstractImagePanel" class="abstract-mode-panel" role="tabpanel" aria-labelledby="abstractTabImage" hidden>
               <div class="abstract-control-group">
-                <span class="abstract-label">Source image</span>
+                <span class="abstract-label">Source picture</span>
                 <div class="abstract-image-summary">
                   <span class="abstract-image-thumb-frame"><img id="abstractImageThumb" alt="" hidden></span>
-                  <span id="abstractImageName" class="abstract-image-name">No image loaded</span>
+                  <span id="abstractImageName" class="abstract-image-name">No picture loaded</span>
                 </div>
               </div>
 
@@ -294,7 +430,12 @@
                     <label for="abstractImageDistortion">Distortion</label>
                     <output id="abstractImageDistortionValue" for="abstractImageDistortion">40</output>
                   </div>
-                  <input id="abstractImageDistortion" type="range" min="0" max="100" step="1" value="40">
+                  <div class="slider">
+                    <span class="slider-track" aria-hidden="true"></span>
+                    <span class="slider-fill" aria-hidden="true"></span>
+                    <span class="slider-knob" aria-hidden="true"></span>
+                    <input id="abstractImageDistortion" type="range" min="0" max="100" step="1" value="40">
+                  </div>
                 </div>
 
                 <div class="abstract-slider-row">
@@ -302,7 +443,12 @@
                     <label for="abstractImageFlow">Flow</label>
                     <output id="abstractImageFlowValue" for="abstractImageFlow">50</output>
                   </div>
-                  <input id="abstractImageFlow" type="range" min="0" max="100" step="1" value="50">
+                  <div class="slider">
+                    <span class="slider-track" aria-hidden="true"></span>
+                    <span class="slider-fill" aria-hidden="true"></span>
+                    <span class="slider-knob" aria-hidden="true"></span>
+                    <input id="abstractImageFlow" type="range" min="0" max="100" step="1" value="50">
+                  </div>
                 </div>
 
                 <div class="abstract-slider-row">
@@ -310,7 +456,12 @@
                     <label for="abstractImageSmoothness">Smoothness</label>
                     <output id="abstractImageSmoothnessValue" for="abstractImageSmoothness">35</output>
                   </div>
-                  <input id="abstractImageSmoothness" type="range" min="0" max="100" step="1" value="35">
+                  <div class="slider">
+                    <span class="slider-track" aria-hidden="true"></span>
+                    <span class="slider-fill" aria-hidden="true"></span>
+                    <span class="slider-knob" aria-hidden="true"></span>
+                    <input id="abstractImageSmoothness" type="range" min="0" max="100" step="1" value="35">
+                  </div>
                 </div>
 
                 <div class="abstract-slider-row">
@@ -318,7 +469,12 @@
                     <label for="abstractImageDetail">Detail</label>
                     <output id="abstractImageDetailValue" for="abstractImageDetail">60</output>
                   </div>
-                  <input id="abstractImageDetail" type="range" min="0" max="100" step="1" value="60">
+                  <div class="slider">
+                    <span class="slider-track" aria-hidden="true"></span>
+                    <span class="slider-fill" aria-hidden="true"></span>
+                    <span class="slider-knob" aria-hidden="true"></span>
+                    <input id="abstractImageDetail" type="range" min="0" max="100" step="1" value="60">
+                  </div>
                 </div>
               </div>
 
@@ -326,29 +482,35 @@
                 <label class="abstract-label" for="abstractImageSeed">Seed</label>
                 <div class="abstract-seed-row">
                   <input id="abstractImageSeed" class="abstract-seed-input" type="number" min="0" max="999999" step="1" inputmode="numeric">
-                  <button type="button" class="abstract-random-seed" data-random-seed="image">Random seed</button>
+                  <button type="button" class="button-secondary abstract-random-seed" data-random-seed="image">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16m0 5v-5h5M3 12a9 9 0 0 1 15.5-6.3L21 8m0-5v5h-5"/></svg>
+                    <span>Random seed</span>
+                  </button>
                 </div>
               </div>
             </div>
 
             <div class="abstract-actions">
               <div class="abstract-actions-row">
-                <button id="abstractGenerateButton" class="abstract-action-button abstract-generate-button" type="button">Generate</button>
-                <button id="abstractRegenerateButton" class="abstract-action-button" type="button">Regenerate</button>
+                <button id="abstractGenerateButton" class="button-primary abstract-generate-button" type="button">Generate</button>
+                <button id="abstractRegenerateButton" class="button-secondary abstract-regenerate-button" type="button">Regenerate</button>
               </div>
               <div class="abstract-control-group abstract-export-group">
                 <label class="abstract-label" for="abstractExportSize">Export size</label>
                 <select id="abstractExportSize" class="abstract-select"></select>
                 <p id="abstractExportHint" class="abstract-export-hint" hidden></p>
               </div>
-              <button id="abstractDownloadButton" class="copy-css-button abstract-download-button" type="button" disabled><span>Download PNG</span><span class="button-arrow" aria-hidden="true">&#8595;</span></button>
+              <button id="abstractDownloadButton" class="button-primary abstract-download-button" type="button" disabled>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M5 19h14"/></svg>
+                <span>Download PNG</span>
+              </button>
             </div>
           </fieldset>
         </aside>
       </div>
     </section>
-
   </div>
+
   <script src="script.js"></script>
   <script src="abstract-engine.js"></script>
   <script src="abstract-styles/flow.js"></script>
@@ -358,5 +520,6 @@
   <script src="abstract-styles/geometric.js"></script>
   <script src="abstract-styles/marble.js"></script>
   <script src="abstract.js"></script>
+  <script src="ui.js"></script>
 </body>
 </html>

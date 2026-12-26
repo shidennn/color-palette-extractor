@@ -1,6 +1,22 @@
-const HISTORY_KEY = 'colorify_palette_history';
+const HISTORY_KEY = 'palex_palette_history';
+const LEGACY_HISTORY_KEY = 'colorify_palette_history';
 const MAX_HISTORY_ITEMS = 20;
 const MASTER_COLOR_COUNT = 12;
+const BOARD_RGB = { red: 32, green: 49, blue: 47 };
+const COUNT_WORDS = {
+  1: 'One',
+  2: 'Two',
+  3: 'Three',
+  4: 'Four',
+  5: 'Five',
+  6: 'Six',
+  7: 'Seven',
+  8: 'Eight',
+  9: 'Nine',
+  10: 'Ten',
+  11: 'Eleven',
+  12: 'Twelve'
+};
 
 let activeLoadId = 0;
 const copyFeedbackTimers = new WeakMap();
@@ -30,6 +46,8 @@ const elements = {
   resultContent: document.querySelector('#resultContent'),
   analysisState: document.querySelector('#analysisState'),
   dropZone: document.querySelector('#dropZone'),
+  choosePictureButton: document.querySelector('#choosePictureButton'),
+  examplePaletteGrid: document.querySelector('#examplePaletteGrid'),
   fileInput: document.querySelector('#fileInput'),
   errorMessage: document.querySelector('#errorMessage'),
   abstractErrorMessage: document.querySelector('#abstractErrorMessage'),
@@ -38,6 +56,8 @@ const elements = {
   imageDimensions: document.querySelector('#imageDimensions'),
   imagePreviewPanel: document.querySelector('#imagePreviewPanel'),
   resultStatus: document.querySelector('#resultStatus'),
+  resultTitle: document.querySelector('#resultTitle'),
+  restoredNote: document.querySelector('#restoredNote'),
   paletteGrid: document.querySelector('#paletteGrid'),
   resetButton: document.querySelector('#resetButton'),
   copyCssButton: document.querySelector('#copyCssButton'),
@@ -62,7 +82,9 @@ const elements = {
 };
 
 function notifyStateChange() {
-  document.dispatchEvent(new CustomEvent('colorify:change'));
+  document.dispatchEvent(new CustomEvent('palex:change', {
+    detail: { colors: state.colors }
+  }));
 }
 
 function showError(message) {
@@ -85,7 +107,21 @@ function clearError() {
 
 function loadPaletteHistory() {
   try {
-    const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    const currentRaw = localStorage.getItem(HISTORY_KEY);
+    if (currentRaw === null) {
+      const legacyRaw = localStorage.getItem(LEGACY_HISTORY_KEY);
+      if (legacyRaw !== null) {
+        const parsedLegacy = JSON.parse(legacyRaw);
+        state.history = Array.isArray(parsedLegacy)
+          ? parsedLegacy.filter(isValidHistoryItem).slice(0, MAX_HISTORY_ITEMS)
+          : [];
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history));
+        localStorage.removeItem(LEGACY_HISTORY_KEY);
+        renderPaletteHistory();
+        return;
+      }
+    }
+    const stored = JSON.parse(currentRaw || '[]');
     state.history = Array.isArray(stored) ? stored.filter(isValidHistoryItem).slice(0, MAX_HISTORY_ITEMS) : [];
   } catch {
     state.history = [];
@@ -153,18 +189,40 @@ function updateAlgorithmButtons() {
   });
 }
 
+function truncateFilenameMiddle(name, maxLength = 28) {
+  if (!name) return 'your picture';
+  if (name.length <= maxLength) return name;
+  const tailLength = Math.min(12, Math.floor((maxLength - 1) / 2));
+  const headLength = maxLength - 1 - tailLength;
+  return `${name.slice(0, headLength)}…${name.slice(-tailLength)}`;
+}
+
+function updateResultTitle() {
+  if (!elements.resultTitle) return;
+  const count = state.colors.length || state.colorCount;
+  const countLabel = COUNT_WORDS[count] || String(count);
+  const colorWord = count === 1 ? 'color' : 'colors';
+  const fullName = state.imageName || 'your picture';
+  const displayName = truncateFilenameMiddle(fullName, 28);
+  elements.resultTitle.textContent = `${countLabel} ${colorWord} from ${displayName}`;
+  elements.resultTitle.title = fullName;
+}
+
 function renderPaletteHistory() {
   elements.historyList.innerHTML = state.history.map((item, index) => {
     const visibleColors = item.colors.slice(0, item.count);
     const displayedCount = Math.min(item.count, item.colors.length);
+    const colorWord = displayedCount === 1 ? 'color' : 'colors';
     return `
     <div class="history-item">
       <button class="history-restore" type="button" data-history-index="${index}" aria-label="Restore palette from ${escapeHtml(item.fileName)}">
         <span class="history-strip">${visibleColors.map(color => `<span style="background-color: ${color}" aria-hidden="true"></span>`).join('')}</span>
-        <span class="history-item-info"><strong>${escapeHtml(item.fileName)}</strong><span>${displayedCount} colors</span></span>
-        <time datetime="${new Date(item.createdAt).toISOString()}">${formatHistoryDate(item.createdAt)}</time>
+        <span class="history-item-info">
+          <strong>${escapeHtml(item.fileName)}</strong>
+          <span class="history-item-meta">${displayedCount} ${colorWord}, <time datetime="${new Date(item.createdAt).toISOString()}">${formatHistoryDate(item.createdAt)}</time></span>
+        </span>
       </button>
-      <button class="history-delete" type="button" data-delete-history="${index}" aria-label="Remove ${escapeHtml(item.fileName)}">Remove</button>
+      <button class="history-delete button-quiet" type="button" data-delete-history="${index}" aria-label="Remove ${escapeHtml(item.fileName)}">Remove</button>
     </div>
   `;
   }).join('');
@@ -216,12 +274,14 @@ function restorePalette(index) {
   elements.imageDimensions.textContent = '';
   elements.imagePreviewPanel.hidden = true;
   elements.resultContent.classList.add('without-image');
-  elements.resultStatus.textContent = `Restored from history · ${item.fileName}`;
+  if (elements.restoredNote) elements.restoredNote.hidden = false;
+  elements.resultStatus.textContent = `Restored from history: ${item.fileName}`;
   state.allColors = item.colors.map(hexToRgb);
   state.colorCount = item.count;
   state.algorithm = item.algorithm || 'original';
   state.isHistoryPalette = true;
   updateDisplayedColors();
+  updateResultTitle();
   updateCountButtons();
   updateAlgorithmButtons();
   renderPalette();
@@ -245,6 +305,7 @@ function clearPaletteHistory() {
   state.history = [];
   try {
     localStorage.removeItem(HISTORY_KEY);
+    localStorage.removeItem(LEGACY_HISTORY_KEY);
   } catch {
     // History is optional; clearing the in-memory list is still useful.
   }
@@ -288,6 +349,7 @@ function loadImage(file) {
     state.algorithm = 'original';
     state.isHistoryPalette = false;
     elements.resultStatus.textContent = 'Palette extracted';
+    if (elements.restoredNote) elements.restoredNote.hidden = true;
     updateCountButtons();
     updateAlgorithmButtons();
     elements.imagePreview.src = imageUrl;
@@ -295,7 +357,7 @@ function loadImage(file) {
     elements.resultContent.classList.remove('without-image');
     elements.imagePreview.alt = `${file.name} preview`;
     elements.imageName.textContent = file.name;
-    elements.imageDimensions.textContent = `${image.naturalWidth} x ${image.naturalHeight}`;
+    elements.imageDimensions.textContent = `${image.naturalWidth} × ${image.naturalHeight}`;
     elements.uploadView.hidden = true;
     elements.resultView.hidden = false;
     elements.resultContent.hidden = true;
@@ -311,6 +373,7 @@ function loadImage(file) {
       }
       state.allColors = extracted;
       updateDisplayedColors();
+      updateResultTitle();
       renderPalette();
       renderPreview();
       resetGradient(state.colors);
@@ -672,12 +735,51 @@ function getPreviewColors(colors) {
   const secondary = accentCandidates.find(color => color.hex !== accent.hex && color.hex !== background.hex) || accent;
   const accentText = pickContrastingColor(accent, [background, text]);
   const secondaryText = pickContrastingColor(secondary, [background, text]);
+  const surfaceText = getContrastRatio(text, surface) >= 4.5
+    ? text
+    : pickContrastingColor(surface, [text, background, ...textCandidates]);
   const mutedText = [...ranked]
-    .filter(color => color.hex !== text.hex && color.hex !== background.hex && getContrastRatio(color, background) >= 3)
-    .sort((first, second) => getContrastRatio(second, background) - getContrastRatio(first, background))[0] || text;
+    .filter(color => color.hex !== text.hex && color.hex !== background.hex && getContrastRatio(color, background) >= 4.5)
+    .sort((first, second) => getContrastRatio(first, background) - getContrastRatio(second, background))[0] || text;
+  const surfaceMuted = [...ranked]
+    .filter(color => color.hex !== surfaceText.hex && color.hex !== surface.hex && getContrastRatio(color, surface) >= 4.5)
+    .sort((first, second) => getContrastRatio(first, surface) - getContrastRatio(second, surface))[0] || surfaceText;
+  const positive = getContrastRatio(accent, surface) >= 4.5
+    ? accent
+    : ([...accentCandidates].find(color => getContrastRatio(color, surface) >= 4.5) || surfaceText);
+  const neutral = getContrastRatio(secondary, surface) >= 4.5
+    ? secondary
+    : surfaceMuted;
+  const accentOnBg = getContrastRatio(accent, background) >= 4.5
+    ? accent
+    : ([...accentCandidates].find(color => getContrastRatio(color, background) >= 4.5) || text);
+  const dot = getContrastRatio(secondary, surface) >= 3
+    ? secondary
+    : getContrastRatio(accent, surface) >= 3
+      ? accent
+      : surfaceText;
+  const bar = getContrastRatio(accent, surface) >= 2.5 ? accent : surfaceText;
   const border = surfaceCandidates.find(color => color.hex !== background.hex && getContrastRatio(color, background) >= 1.2)
     || { hex: background.luminance < 0.179 ? 'rgba(241, 238, 231, 0.2)' : 'rgba(17, 17, 15, 0.2)' };
-  return { background, surface, text, mutedText, border, accent, secondary, accentText, secondaryText, colors: ranked };
+  return {
+    background,
+    surface,
+    text,
+    mutedText,
+    surfaceText,
+    surfaceMuted,
+    positive,
+    neutral,
+    accentOnBg,
+    dot,
+    bar,
+    border,
+    accent,
+    secondary,
+    accentText,
+    secondaryText,
+    colors: ranked
+  };
 }
 
 function previewStyleProperties(roles) {
@@ -686,6 +788,13 @@ function previewStyleProperties(roles) {
     '--preview-surface': roles.surface.hex,
     '--preview-text': roles.text.hex,
     '--preview-muted': roles.mutedText.hex,
+    '--preview-surface-text': roles.surfaceText.hex,
+    '--preview-surface-muted': roles.surfaceMuted.hex,
+    '--preview-positive': roles.positive.hex,
+    '--preview-neutral': roles.neutral.hex,
+    '--preview-accent-on-bg': roles.accentOnBg.hex,
+    '--preview-dot': roles.dot.hex,
+    '--preview-bar': roles.bar.hex,
     '--preview-border': roles.border.hex,
     '--preview-accent': roles.accent.hex,
     '--preview-secondary': roles.secondary.hex,
@@ -702,16 +811,35 @@ function renderPreview() {
   }
   elements.uiPreviewSection.hidden = false;
   elements.previewStage.style.cssText = previewStyleProperties(roles);
-  elements.previewColorDots.innerHTML = state.colors.slice(0, 6).map(color => `<i style="background:${color.hex}"></i>`).join('');
+  if (elements.previewColorDots) {
+    elements.previewColorDots.innerHTML = state.colors.slice(0, 6).map(color => `<i style="background:${color.hex}"></i>`).join('');
+  }
   elements.previewStage.className = `preview-stage preview-${state.previewStyle}`;
   elements.previewStage.innerHTML = state.previewStyle === 'landing'
     ? renderLandingPreview()
     : state.previewStyle === 'card' ? renderCardPreview() : renderDashboardPreview();
 }
 
+function findMostDifferentPair(colors) {
+  if (!colors.length) return [];
+  if (colors.length === 1) return [0];
+  let bestPair = [0, 1];
+  let bestDistance = -1;
+  for (let i = 0; i < colors.length; i += 1) {
+    for (let j = i + 1; j < colors.length; j += 1) {
+      const distance = calculateColorDistance(colors[i], colors[j]);
+      if (distance > bestDistance) {
+        bestDistance = distance;
+        bestPair = [i, j];
+      }
+    }
+  }
+  return bestPair;
+}
+
 function resetGradient(colors) {
   state.gradient.count = 2;
-  state.gradient.colorIndexes = colors.map((color, index) => index < state.gradient.count ? index : null).filter(index => index !== null);
+  state.gradient.colorIndexes = findMostDifferentPair(colors);
   ensureGradientColorCount();
   renderGradient();
 }
@@ -744,11 +872,16 @@ function renderGradient() {
   elements.gradientSection.hidden = !hasPalette;
   if (!hasPalette) return;
   const gradient = generateGradient();
+  const isRadial = state.gradient.type !== 'linear';
   elements.gradientStage.style.background = gradient;
   elements.gradientStage.className = `gradient-stage gradient-${state.gradient.type}`;
   elements.gradientCssOutput.textContent = getGradientCSS();
-  elements.gradientDirectionGroup.hidden = state.gradient.type !== 'linear';
-  elements.gradientSelectionHint.textContent = `Select ${state.gradient.count} colors`;
+  elements.gradientDirectionGroup.hidden = false;
+  elements.gradientDirectionGroup.classList.toggle('is-disabled', isRadial);
+  elements.gradientDirectionGroup.setAttribute('aria-disabled', String(isRadial));
+  if (elements.gradientSelectionHint) {
+    elements.gradientSelectionHint.textContent = `Select ${state.gradient.count} colors`;
+  }
   document.querySelectorAll('[data-gradient-type]').forEach(button => {
     const isSelected = button.dataset.gradientType === state.gradient.type;
     button.classList.toggle('selected', isSelected);
@@ -763,13 +896,15 @@ function renderGradient() {
     const isSelected = button.dataset.gradientDirection === state.gradient.direction;
     button.classList.toggle('selected', isSelected);
     button.setAttribute('aria-pressed', String(isSelected));
+    button.disabled = isRadial;
+    button.setAttribute('aria-disabled', String(isRadial));
   });
   renderGradientColorSelectors();
 }
 
 function renderGradientColorSelectors() {
   elements.gradientColorSelectors.innerHTML = state.gradient.colorIndexes.map((selectedIndex, slot) => `
-    <div class="gradient-color-row"><span>Color ${slot + 1}</span><div>${state.colors.map((color, index) => `<button type="button" class="gradient-swatch ${index === selectedIndex ? 'selected' : ''}" data-gradient-slot="${slot}" data-gradient-color="${index}" aria-label="Use ${color.hex} for color ${slot + 1}" style="background:${color.hex}"></button>`).join('')}</div><code>${state.colors[selectedIndex]?.hex || ''}</code></div>
+    <div class="gradient-color-row"><span>Color ${slot + 1}</span><div>${state.colors.map((color, index) => `<button type="button" class="gradient-swatch ${index === selectedIndex ? 'selected' : ''}" data-gradient-slot="${slot}" data-gradient-color="${index}" aria-label="Use ${color.hex} for color ${slot + 1}" style="background:${color.hex}"></button>`).join('')}</div><span class="gradient-color-hex">${state.colors[selectedIndex]?.hex || ''}</span></div>
   `).join('');
 }
 
@@ -865,12 +1000,20 @@ function showCopyFeedback(labelElement, stateElement = labelElement, message = '
     labelElement.dataset.originalLabel = labelElement.textContent;
   }
   const previousTimer = copyFeedbackTimers.get(labelElement);
-  if (previousTimer) window.clearTimeout(previousTimer);
+  if (previousTimer) {
+    window.clearTimeout(previousTimer);
+  } else {
+    const rect = stateElement.getBoundingClientRect();
+    if (rect.width > 0) {
+      stateElement.style.minWidth = `${Math.ceil(rect.width)}px`;
+    }
+  }
   labelElement.textContent = message;
   stateElement.classList.toggle('copied', message === 'Copied!');
   const timerId = window.setTimeout(() => {
     labelElement.textContent = labelElement.dataset.originalLabel;
     stateElement.classList.remove('copied');
+    stateElement.style.minWidth = '';
     copyFeedbackTimers.delete(labelElement);
   }, 1400);
   copyFeedbackTimers.set(labelElement, timerId);
@@ -882,40 +1025,92 @@ async function copyGradientCSS() {
   showCopyFeedback(label, elements.copyGradientButton, copied ? 'Copied!' : 'Copy failed');
 }
 
+const MOCK_ICONS = {
+  bell: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+  plus: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  down: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>',
+  right: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></svg>',
+  upRight: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7m0 0H9m8 0v8"/></svg>'
+};
+
 function renderDashboardPreview() {
   return `<div class="mock-window" inert aria-hidden="true">
     <aside class="mock-sidebar"><div class="mock-logo"><span></span>northstar</div><nav><a class="active">Overview</a><a>Projects</a><a>Calendar</a><a>Settings</a></nav><div class="mock-user"><b>AM</b><span>Avery Morgan<small>Pro account</small></span></div></aside>
-    <div class="mock-content"><header class="mock-topbar"><span class="mock-mobile-logo">northstar</span><div class="mock-search">Search anything <b>/</b></div><button class="mock-icon">&#9673;</button><b class="mock-avatar">AM</b></header><div class="mock-main"><div class="mock-welcome"><div><span class="mock-kicker">Monday, October 21</span><h3>Welcome back, Avery</h3><p>Here is what is happening across your workspace.</p></div><button class="mock-button">New project <b>+</b></button></div><div class="mock-stats"><div><small>Active visitors</small><strong>2,481</strong><span class="positive">+12.8%</span></div><div><small>Projects shipped</small><strong>84</strong><span class="positive">+8.2%</span></div><div><small>Team progress</small><strong>92%</strong><span class="neutral">On track</span></div></div><div class="mock-lower"><div class="mock-chart"><div class="mock-section-title"><b>Weekly activity</b><span>Last 7 days &#8595;</span></div><div class="chart-bars">${[46, 70, 54, 88, 63, 78, 96].map((height, index) => `<i style="height:${height}%;opacity:${index === 6 ? 1 : .42 + index * .07}"></i>`).join('')}</div><div class="chart-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></div><div class="mock-activity"><div class="mock-section-title"><b>Recent activity</b><span>View all</span></div><p><i></i> Brand system updated <small>2m</small></p><p><i></i> New project created <small>1h</small></p><p><i></i> Invite sent to team <small>3h</small></p></div></div></div></div>
+    <div class="mock-content"><header class="mock-topbar"><span class="mock-mobile-logo">northstar</span><div class="mock-search">Search anything <b>/</b></div><button class="mock-icon">${MOCK_ICONS.bell}</button><b class="mock-avatar">AM</b></header><div class="mock-main"><div class="mock-welcome"><div><span class="mock-kicker">Monday, October 21</span><h3>Welcome back, Avery</h3><p>Here is what is happening across your workspace.</p></div><button class="mock-button">New project ${MOCK_ICONS.plus}</button></div><div class="mock-stats"><div><small>Active visitors</small><strong>2,481</strong><span class="positive">+12.8%</span></div><div><small>Projects shipped</small><strong>84</strong><span class="positive">+8.2%</span></div><div><small>Team progress</small><strong>92%</strong><span class="neutral">On track</span></div></div><div class="mock-lower"><div class="mock-chart"><div class="mock-section-title"><b>Weekly activity</b><span>Last 7 days ${MOCK_ICONS.down}</span></div><div class="chart-bars">${[46, 70, 54, 88, 63, 78, 96].map((height, index) => `<i style="height:${height}%;opacity:${index === 6 ? 1 : .46 + index * .07}"></i>`).join('')}</div><div class="chart-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></div><div class="mock-activity"><div class="mock-section-title"><b>Recent activity</b><span>View all</span></div><p><i></i> Brand system updated <small>2m</small></p><p><i></i> New project created <small>1h</small></p><p><i></i> Invite sent to team <small>3h</small></p></div></div></div></div>
   </div>`;
 }
 
 function renderLandingPreview() {
-  return `<div class="mock-window landing-window" inert aria-hidden="true"><header class="landing-nav"><div class="mock-logo"><span></span>northstar</div><nav><a>Work</a><a>Studio</a><a>About</a></nav><button class="mock-outline">Get started <b>&#8599;</b></button></header><div class="landing-main"><span class="mock-kicker">Independent digital studio</span><h3>Ideas that move<br><em>people forward.</em></h3><p>We build thoughtful identities and digital experiences for ambitious teams with something to say.</p><button class="mock-button">Explore our work <b>&#8594;</b></button><div class="landing-features"><div><b>01</b><strong>Strategy</strong><span>Make the right thing first.</span></div><div><b>02</b><strong>Design</strong><span>Make it impossible to ignore.</span></div><div><b>03</b><strong>Systems</strong><span>Make it last and grow.</span></div></div></div><footer class="landing-footer"><span>Selected work / 2024</span><span>Scroll to discover &#8595;</span></footer></div>`;
+  return `<div class="mock-window landing-window" inert aria-hidden="true"><header class="landing-nav"><div class="mock-logo"><span></span>northstar</div><nav><a>Work</a><a>Studio</a><a>About</a></nav><button class="mock-outline">Get started ${MOCK_ICONS.upRight}</button></header><div class="landing-main"><span class="mock-kicker">Independent digital studio</span><h3>Ideas that move<br><span class="mock-accent">people forward.</span></h3><p>We build thoughtful identities and digital experiences for ambitious teams with something to say.</p><button class="mock-button">Explore our work ${MOCK_ICONS.right}</button><div class="landing-features"><div><b>01</b><strong>Strategy</strong><span>Make the right thing first.</span></div><div><b>02</b><strong>Design</strong><span>Make it impossible to ignore.</span></div><div><b>03</b><strong>Systems</strong><span>Make it last and grow.</span></div></div></div><footer class="landing-footer"><span>Selected work / 2024</span><span>Scroll to discover ${MOCK_ICONS.down}</span></footer></div>`;
 }
 
 function renderCardPreview() {
-  return `<div class="mock-window card-window" inert aria-hidden="true"><header class="card-nav"><div class="mock-logo"><span></span>northstar</div><span>Collection 04 / 12</span><button class="mock-icon">&#8599;</button></header><div class="product-card"><div class="product-art"><span>Field<br>notes</span><i></i><b>04</b></div><div class="product-copy"><div><span class="mock-kicker">The essentials</span><h3>Make room<br>for better ideas.</h3><p>A considered collection of tools for the curious and creatively restless.</p></div><div class="product-meta"><span class="mock-tag">New collection</span><button class="mock-button">View details <b>&#8594;</b></button></div></div></div><footer class="card-footer"><span>Designed for everyday use</span><span>northstar / 2024</span></footer></div>`;
+  return `<div class="mock-window card-window" inert aria-hidden="true"><header class="card-nav"><div class="mock-logo"><span></span>northstar</div><span>Collection 04 / 12</span><button class="mock-icon">${MOCK_ICONS.upRight}</button></header><div class="product-card"><div class="product-art"><span>Field<br>notes</span><i></i><b>04</b></div><div class="product-copy"><div><span class="mock-kicker">The essentials</span><h3>Make room<br>for better ideas.</h3><p>A considered collection of tools for the curious and creatively restless.</p></div><div class="product-meta"><span class="mock-tag">New collection</span><button class="mock-button">View details ${MOCK_ICONS.right}</button></div></div></div><footer class="card-footer"><span>Designed for everyday use</span><span>northstar / 2024</span></footer></div>`;
 }
 
-function renderPalette() {
-  const layoutCount = state.colors.length <= 3 ? 3 : state.colors.length === 4 ? 8 : state.colors.length === 5 ? 5 : state.colors.length <= 8 ? 8 : 12;
-  elements.paletteGrid.className = `palette-grid count-${layoutCount}`;
-  elements.paletteGrid.innerHTML = state.colors.map((color, index) => {
-    const hsl = rgbToHsl(color.red, color.green, color.blue);
-    return `
-    <div class="color-card" style="animation-delay: ${index * 45}ms">
-      <div class="swatch" style="background-color: ${color.hex}" aria-label="Color swatch ${color.hex}"></div>
-      <div class="color-info">
-        <button class="hex-button" type="button" data-copy-color="${color.hex}" aria-label="Copy ${color.hex}">${color.hex}</button>
-        <div class="color-values">
-          <button class="format-button" type="button" data-copy-color="rgb(${color.red}, ${color.green}, ${color.blue})">RGB ${color.red}, ${color.green}, ${color.blue}</button>
-          <button class="format-button" type="button" data-copy-color="${hsl.value}">${hsl.label}</button>
-        </div>
-        <button class="copy-button" type="button" data-copy-color="${color.hex}">Copy</button>
+function createColorCardElement(color, index, paintOrder) {
+  const hsl = rgbToHsl(color.red, color.green, color.blue);
+  const brushIndex = (index % 6) + 1;
+  const isLowContrast =
+    getContrastRatio(color, BOARD_RGB) < 1.5 ||
+    getRelativeLuminance(color) < getRelativeLuminance(BOARD_RGB);
+  const card = document.createElement('div');
+  card.className = 'color-card';
+  card.dataset.cardHex = color.hex;
+  if (paintOrder !== null) {
+    card.classList.add('is-painting');
+    card.style.setProperty('--paint-delay', `${paintOrder * 55}ms`);
+  }
+  card.innerHTML = `
+    <div class="swatch-wrap${isLowContrast ? ' is-low-contrast' : ''}" style="--swatch-brush: var(--brush-${brushIndex})">
+      <div class="swatch" style="background-color: ${color.hex}" data-swatch-hex="${color.hex}" aria-label="Color swatch ${color.hex}"></div>
+    </div>
+    <div class="color-info">
+      <button class="hex-button" type="button" data-copy-color="${color.hex}" aria-label="Copy ${color.hex}">${color.hex}</button>
+      <div class="color-values">
+        <button class="format-button" type="button" data-copy-color="rgb(${color.red}, ${color.green}, ${color.blue})">RGB ${color.red}, ${color.green}, ${color.blue}</button>
+        <button class="format-button" type="button" data-copy-color="${hsl.value}">${hsl.label}</button>
       </div>
+      <button class="copy-button button-quiet" type="button" data-copy-color="${color.hex}">Copy</button>
     </div>
   `;
-  }).join('');
+  return card;
+}
+
+function renderPalette({ countChangeOnly = false } = {}) {
+  const layoutCount = state.colors.length <= 3 ? 3 : state.colors.length === 4 ? 8 : state.colors.length === 5 ? 5 : state.colors.length <= 8 ? 8 : 12;
+  elements.paletteGrid.className = `palette-grid count-${layoutCount}`;
+
+  if (countChangeOnly) {
+    const existingCards = [...elements.paletteGrid.children];
+    while (existingCards.length > state.colors.length) {
+      existingCards.pop().remove();
+    }
+    let paintOrder = 0;
+    state.colors.forEach((color, index) => {
+      const existing = existingCards[index];
+      if (existing && existing.dataset.cardHex === color.hex) {
+        existing.classList.remove('is-painting');
+        existing.style.removeProperty('--paint-delay');
+        return;
+      }
+      const freshCard = createColorCardElement(color, index, paintOrder);
+      paintOrder += 1;
+      if (existing) {
+        existing.replaceWith(freshCard);
+      } else {
+        elements.paletteGrid.appendChild(freshCard);
+      }
+    });
+    return;
+  }
+
+  elements.paletteGrid.textContent = '';
+  const fragment = document.createDocumentFragment();
+  state.colors.forEach((color, index) => {
+    fragment.appendChild(createColorCardElement(color, index, index));
+  });
+  elements.paletteGrid.appendChild(fragment);
 }
 
 async function copyColor(hex, button) {
@@ -970,6 +1165,7 @@ function resetApp() {
   state.algorithm = 'original';
   state.isHistoryPalette = false;
   elements.resultStatus.textContent = 'Palette extracted';
+  if (elements.restoredNote) elements.restoredNote.hidden = true;
   updateCountButtons();
   updateAlgorithmButtons();
   elements.fileInput.value = '';
@@ -987,7 +1183,28 @@ function resetApp() {
   notifyStateChange();
 }
 
+function handlePaletteGridClick(event) {
+  const button = event.target.closest('[data-copy-color]');
+  if (button) {
+    copyColor(button.dataset.copyColor, button);
+    return;
+  }
+  const swatch = event.target.closest('.swatch');
+  if (swatch && swatch.dataset.swatchHex) {
+    const card = swatch.closest('.color-card');
+    const feedbackTarget = card ? card.querySelector('.copy-button') : null;
+    if (feedbackTarget) {
+      copyColor(swatch.dataset.swatchHex, feedbackTarget);
+    } else {
+      copyText(swatch.dataset.swatchHex);
+    }
+  }
+}
+
 elements.dropZone.addEventListener('click', () => elements.fileInput.click());
+if (elements.choosePictureButton) {
+  elements.choosePictureButton.addEventListener('click', () => elements.fileInput.click());
+}
 elements.dropZone.addEventListener('keydown', event => {
   if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); elements.fileInput.click(); }
 });
@@ -1004,10 +1221,10 @@ elements.fileInput.addEventListener('change', event => {
   elements.dropZone.classList.remove('dragging');
 }));
 elements.dropZone.addEventListener('drop', event => handleFile(event.dataTransfer.files[0]));
-elements.paletteGrid.addEventListener('click', event => {
-  const button = event.target.closest('[data-copy-color]');
-  if (button) copyColor(button.dataset.copyColor, button);
-});
+elements.paletteGrid.addEventListener('click', handlePaletteGridClick);
+if (elements.examplePaletteGrid) {
+  elements.examplePaletteGrid.addEventListener('click', handlePaletteGridClick);
+}
 elements.gradientColorSelectors.addEventListener('click', event => {
   const swatch = event.target.closest('[data-gradient-slot]');
   if (swatch) selectGradientColor(Number(swatch.dataset.gradientSlot), Number(swatch.dataset.gradientColor));
@@ -1027,6 +1244,7 @@ document.querySelectorAll('[data-gradient-count]').forEach(button => button.addE
   renderGradient();
 }));
 document.querySelectorAll('[data-gradient-direction]').forEach(button => button.addEventListener('click', () => {
+  if (button.disabled) return;
   state.gradient.direction = button.dataset.gradientDirection;
   renderGradient();
 }));
@@ -1055,7 +1273,8 @@ document.querySelectorAll('[data-count]').forEach(button => button.addEventListe
     state.allColors = extractColorsByAlgorithm(state.image, state.algorithm, state.colorCount);
   }
   updateDisplayedColors();
-  renderPalette();
+  updateResultTitle();
+  renderPalette({ countChangeOnly: true });
   renderPreview();
   resetGradient(state.colors);
   notifyStateChange();
@@ -1068,6 +1287,7 @@ document.querySelectorAll('[data-algorithm]').forEach(button => button.addEventL
     const targetCount = state.algorithm === 'original' ? MASTER_COLOR_COUNT : state.colorCount;
     state.allColors = extractColorsByAlgorithm(state.image, state.algorithm, targetCount);
     updateDisplayedColors();
+    updateResultTitle();
     renderPalette();
     renderPreview();
     resetGradient(state.colors);

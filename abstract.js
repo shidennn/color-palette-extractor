@@ -4,6 +4,7 @@ const ABSTRACT_PALETTE_PREVIEW_AREA = 1600000;
 const ABSTRACT_IMAGE_PREVIEW_LONG_SIDE = 1400;
 const ABSTRACT_EXPORT_ERROR_MESSAGE = 'Could not export at this size. Try a smaller size.';
 const ABSTRACT_EXPORT_CROP_HINT = 'The photo is cropped to fit from the centre.';
+const ABSTRACT_DOWNLOAD_ICON = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M5 19h14"/></svg>';
 
 const ABSTRACT_WALLPAPER_GROUPS = [
   {
@@ -513,10 +514,13 @@ function syncControlsFromState() {
   abstractElements.imageDetail.value = String(abstractState.image.detail);
   abstractElements.imageDetailValue.textContent = String(abstractState.image.detail);
   abstractElements.imageSeed.value = String(abstractState.image.seed);
+  document.dispatchEvent(new CustomEvent('palex:sliders-sync'));
 }
 
 function renderPaletteStrip() {
-  if (!hasModeData('palette')) {
+  const hasPalette = hasModeData('palette');
+  abstractElements.paletteStrip.classList.toggle('is-empty', !hasPalette);
+  if (!hasPalette) {
     abstractElements.paletteStrip.innerHTML = '<span class="abstract-palette-empty">No palette loaded</span>';
     return;
   }
@@ -530,20 +534,20 @@ function renderImageSummary() {
     abstractElements.imageThumb.removeAttribute('src');
     abstractElements.imageThumb.alt = '';
     abstractElements.imageThumb.hidden = true;
-    abstractElements.imageName.textContent = 'No image loaded';
+    abstractElements.imageName.textContent = 'No picture loaded';
     return;
   }
   const source = state.imageUrl || state.image.src || '';
   if (source) {
     abstractElements.imageThumb.src = source;
-    abstractElements.imageThumb.alt = state.imageName ? `${state.imageName} thumbnail` : 'Uploaded image thumbnail';
+    abstractElements.imageThumb.alt = state.imageName ? `${state.imageName} thumbnail` : 'Uploaded picture thumbnail';
     abstractElements.imageThumb.hidden = false;
   } else {
     abstractElements.imageThumb.removeAttribute('src');
     abstractElements.imageThumb.alt = '';
     abstractElements.imageThumb.hidden = true;
   }
-  abstractElements.imageName.textContent = state.imageName || 'Uploaded image';
+  abstractElements.imageName.textContent = state.imageName || 'Uploaded picture';
 }
 
 function canDownloadMode(mode) {
@@ -567,7 +571,7 @@ function setDownloadButtonMode(isExporting) {
   button.dataset.exporting = String(isExporting);
   button.innerHTML = isExporting
     ? '<span>Cancel export</span>'
-    : '<span>Download PNG</span><span class="button-arrow" aria-hidden="true">&#8595;</span>';
+    : `${ABSTRACT_DOWNLOAD_ICON}<span>Download PNG</span>`;
 }
 
 function updateAbstractStatusAndActions() {
@@ -796,7 +800,7 @@ function setActiveMode(mode) {
   maybeRenderActiveMode();
 }
 
-function handleColorifyChange() {
+function handlePalexChange() {
   const nextPaletteKey = getPaletteDataKey();
   const hasPalette = hasModeData('palette');
   const hasImage = hasModeData('image');
@@ -1006,7 +1010,7 @@ function triggerBlobDownload(blob, filename) {
 
 function getExportFilename(mode, option, exportSize) {
   const seed = abstractState[mode].renderedSeed;
-  const prefix = mode === 'image' ? 'colorify-image' : `colorify-${abstractState.palette.renderedStyle}`;
+  const prefix = mode === 'image' ? 'palex-image' : `palex-${abstractState.palette.renderedStyle}`;
   if (option.isPreview || !exportSize) {
     return `${prefix}-${seed}.png`;
   }
@@ -1195,7 +1199,7 @@ abstractElements.regenerateButton.addEventListener('click', () => {
 abstractElements.exportSize.addEventListener('change', handleExportSizeChange);
 abstractElements.downloadButton.addEventListener('click', handleDownloadButtonClick);
 
-document.addEventListener('colorify:change', handleColorifyChange);
+document.addEventListener('palex:change', handlePalexChange);
 window.addEventListener('hashchange', () => setActivePage(getPageFromHash()));
 
 renderStyleButtons();

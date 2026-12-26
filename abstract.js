@@ -2,6 +2,7 @@ const ABSTRACT_DEBOUNCE_MS = 250;
 const ABSTRACT_MAX_SEED = 999999;
 const ABSTRACT_PALETTE_PREVIEW_AREA = 1600000;
 const ABSTRACT_IMAGE_PREVIEW_LONG_SIDE = 1400;
+const ABSTRACT_MAX_UPSCALED_SIDE = 8192;
 const ABSTRACT_EXPORT_ERROR_MESSAGE = 'Could not export at this size. Try a smaller size.';
 const ABSTRACT_EXPORT_CROP_HINT = 'The photo is cropped to fit from the centre.';
 const ABSTRACT_DOWNLOAD_ICON = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M5 19h14"/></svg>';
@@ -124,6 +125,7 @@ const abstractState = {
 
 let renderedExportSelectMode = null;
 let renderedBackgroundPaletteKey = null;
+let cachedImageModeSource = null;
 
 const abstractElements = {
   palettePage: document.querySelector('#palettePage'),
@@ -181,6 +183,57 @@ function scaleToLongSide(sourceWidth, sourceHeight, longSide) {
     width: Math.max(2, Math.round(sourceWidth * scale)),
     height: Math.max(2, Math.round(sourceHeight * scale))
   };
+}
+
+function getImageModeSource(image, targetWidth, targetHeight) {
+  if (!image) return image;
+  if (cachedImageModeSource && cachedImageModeSource.image !== image) {
+    cachedImageModeSource = null;
+  }
+  if (typeof getPixelArtInfo !== 'function' || !getPixelArtInfo(image)) {
+    return image;
+  }
+  const naturalWidth = image.naturalWidth;
+  const naturalHeight = image.naturalHeight;
+  if (!naturalWidth || !naturalHeight || !targetWidth || !targetHeight) {
+    return image;
+  }
+  const maxK = Math.floor(Math.min(
+    ABSTRACT_MAX_UPSCALED_SIDE / naturalWidth,
+    ABSTRACT_MAX_UPSCALED_SIDE / naturalHeight
+  ));
+  let k = Math.min(
+    Math.ceil(Math.max(targetWidth / naturalWidth, targetHeight / naturalHeight)),
+    maxK
+  );
+  if (k < 2) return image;
+
+  if (cachedImageModeSource && cachedImageModeSource.image === image && cachedImageModeSource.k === k) {
+    return cachedImageModeSource.canvas;
+  }
+
+  cachedImageModeSource = null;
+  while (k >= 2) {
+    const width = naturalWidth * k;
+    const height = naturalHeight * k;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) {
+        k = k > 8 ? Math.floor(k / 2) : k - 1;
+        continue;
+      }
+      context.imageSmoothingEnabled = false;
+      context.drawImage(image, 0, 0, width, height);
+      cachedImageModeSource = { image, k, canvas };
+      return canvas;
+    } catch {
+      k = k > 8 ? Math.floor(k / 2) : k - 1;
+    }
+  }
+  return image;
 }
 
 function greatestCommonDivisor(a, b) {
@@ -701,9 +754,17 @@ async function startModeRender(mode) {
     const sizeOptions = previewSize ? { width: previewSize.width, height: previewSize.height } : {};
     let rendered;
     if (mode === 'image') {
+      const targetSize = previewSize || scaleToLongSide(
+        state.image.naturalWidth,
+        state.image.naturalHeight,
+        ABSTRACT_IMAGE_PREVIEW_LONG_SIDE
+      );
+      const targetWidth = targetSize ? targetSize.width : state.image.naturalWidth;
+      const targetHeight = targetSize ? targetSize.height : state.image.naturalHeight;
       rendered = await window.AbstractEngine.renderImage({
         canvas,
         ...renderParams,
+        image: getImageModeSource(renderParams.image, targetWidth, targetHeight),
         ...sizeOptions,
         signal: controller.signal
       });
@@ -823,9 +884,11 @@ function handlePalexChange() {
 
   if (!hasImage) {
     abstractState.imageRef = null;
+    cachedImageModeSource = null;
     clearModeArtwork('image');
   } else if (state.image !== abstractState.imageRef) {
     if (abstractState.export.mode === 'image') cancelActiveExport(true);
+    cachedImageModeSource = null;
     abstractState.imageRef = state.image;
     abstractState.imageRefId += 1;
     abstractState.image.outdated = true;
@@ -1078,6 +1141,7 @@ async function downloadCurrentArtwork() {
       rendered = await window.AbstractEngine.renderImage({
         canvas: detachedCanvas,
         ...renderParams,
+        image: getImageModeSource(renderParams.image, exportSize.width, exportSize.height),
         width: exportSize.width,
         height: exportSize.height,
         signal: controller.signal

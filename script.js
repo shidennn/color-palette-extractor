@@ -20,6 +20,10 @@ const COUNT_WORDS = {
 
 let activeLoadId = 0;
 const copyFeedbackTimers = new WeakMap();
+const PIXEL_ART_MAX_COLORS = 128;
+const PIXEL_ART_MAX_PIXELS = 16777216;
+const PIXEL_ART_ALPHA_THRESHOLD = 30;
+const pixelArtInfoCache = new WeakMap();
 
 const state = {
   image: null,
@@ -270,6 +274,7 @@ function restorePalette(index) {
   state.imageName = item.fileName;
   elements.imagePreview.removeAttribute('src');
   elements.imagePreview.alt = '';
+  updateImagePreviewPixelArt(null);
   elements.imageName.textContent = '';
   elements.imageDimensions.textContent = '';
   elements.imagePreviewPanel.hidden = true;
@@ -353,6 +358,7 @@ function loadImage(file) {
     updateCountButtons();
     updateAlgorithmButtons();
     elements.imagePreview.src = imageUrl;
+    updateImagePreviewPixelArt(null);
     elements.imagePreviewPanel.hidden = false;
     elements.resultContent.classList.remove('without-image');
     elements.imagePreview.alt = `${file.name} preview`;
@@ -378,6 +384,7 @@ function loadImage(file) {
       renderPreview();
       resetGradient(state.colors);
       savePaletteToHistory(file.name);
+      updateImagePreviewPixelArt(image);
       elements.analysisState.hidden = true;
       elements.resultContent.hidden = false;
       notifyStateChange();
@@ -390,7 +397,173 @@ function loadImage(file) {
   image.src = imageUrl;
 }
 
+function getPixelArtInfo(image) {
+  if (!image || !image.naturalWidth || !image.naturalHeight) return null;
+  if (pixelArtInfoCache.has(image)) return pixelArtInfoCache.get(image);
+
+  let result = null;
+  try {
+    const naturalWidth = image.naturalWidth;
+    const naturalHeight = image.naturalHeight;
+    const maxDimension = 160;
+    const scale = Math.min(1, maxDimension / Math.max(naturalWidth, naturalHeight));
+    const preWidth = Math.max(1, Math.round(naturalWidth * scale));
+    const preHeight = Math.max(1, Math.round(naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = preWidth;
+    canvas.height = preHeight;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) {
+      pixelArtInfoCache.set(image, null);
+      return null;
+    }
+
+    context.imageSmoothingEnabled = false;
+    context.drawImage(image, 0, 0, preWidth, preHeight);
+    const preData = context.getImageData(0, 0, preWidth, preHeight).data;
+    const preColors = new Set();
+    for (let index = 0; index < preData.length; index += 4) {
+      if (preData[index + 3] < PIXEL_ART_ALPHA_THRESHOLD) continue;
+      preColors.add((preData[index] << 16) | (preData[index + 1] << 8) | preData[index + 2]);
+      if (preColors.size > PIXEL_ART_MAX_COLORS) {
+        pixelArtInfoCache.set(image, null);
+        return null;
+      }
+    }
+
+    let fullData = preData;
+    if (preWidth !== naturalWidth || preHeight !== naturalHeight) {
+      if (naturalWidth * naturalHeight > PIXEL_ART_MAX_PIXELS) {
+        pixelArtInfoCache.set(image, null);
+        return null;
+      }
+      canvas.width = naturalWidth;
+      canvas.height = naturalHeight;
+      context.imageSmoothingEnabled = false;
+      context.drawImage(image, 0, 0, naturalWidth, naturalHeight);
+      fullData = context.getImageData(0, 0, naturalWidth, naturalHeight).data;
+    }
+
+    const colorCounts = new Map();
+    let countedPixels = 0;
+    for (let index = 0; index < fullData.length; index += 4) {
+      if (fullData[index + 3] < PIXEL_ART_ALPHA_THRESHOLD) continue;
+      countedPixels += 1;
+      const key = (fullData[index] << 16) | (fullData[index + 1] << 8) | fullData[index + 2];
+      const previousCount = colorCounts.get(key);
+      if (previousCount !== undefined) {
+        colorCounts.set(key, previousCount + 1);
+      } else {
+        if (colorCounts.size >= PIXEL_ART_MAX_COLORS) {
+          pixelArtInfoCache.set(image, null);
+          return null;
+        }
+        colorCounts.set(key, 1);
+      }
+    }
+
+    if (colorCounts.size > 0 && colorCounts.size <= Math.max(16, countedPixels / 8)) {
+      const colors = [];
+      for (const [key, weight] of colorCounts) {
+        colors.push({
+          red: (key >> 16) & 255,
+          green: (key >> 8) & 255,
+          blue: key & 255,
+          weight
+        });
+      }
+      colors.sort((first, second) => second.weight - first.weight);
+      result = { colors };
+    }
+  } catch {
+    result = null;
+  }
+
+  pixelArtInfoCache.set(image, result);
+  return result;
+}
+
+function updateImagePreviewPixelArt(image) {
+  const info = image ? getPixelArtInfo(image) : null;
+  if (info) {
+    const k = Math.floor(Math.min(632 / image.naturalWidth, 432 / image.naturalHeight));
+    if (k >= 2) {
+      elements.imagePreview.classList.add('is-pixel-art');
+      elements.imagePreview.style.setProperty('--pixel-width', `${image.naturalWidth * k}px`);
+      return;
+    }
+  }
+  elements.imagePreview.classList.remove('is-pixel-art');
+  elements.imagePreview.style.removeProperty('--pixel-width');
+}
+
+function snapToExactColors(colors, exactColors, requestedCount = colors.length) {
+  const used = new Set();
+  const snapped = [];
+
+  for (const color of colors) {
+    if (used.size >= exactColors.length) break;
+    let bestIndex = -1;
+    let bestDistance = Infinity;
+    for (let index = 0; index < exactColors.length; index += 1) {
+      if (used.has(index)) continue;
+      const distance = calculateColorDistance(color, exactColors[index]);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = index;
+      }
+    }
+    if (bestIndex === -1) break;
+    used.add(bestIndex);
+    const exact = exactColors[bestIndex];
+    snapped.push({
+      red: exact.red,
+      green: exact.green,
+      blue: exact.blue,
+      weight: exact.weight,
+      hex: rgbToHex(exact.red, exact.green, exact.blue)
+    });
+  }
+
+  const targetCount = Math.min(requestedCount, exactColors.length);
+  if (snapped.length < targetCount) {
+    const remaining = exactColors
+      .map((color, index) => ({ color, index }))
+      .filter(entry => !used.has(entry.index))
+      .sort((first, second) => second.color.weight - first.color.weight);
+    for (const entry of remaining) {
+      if (snapped.length >= targetCount) break;
+      const exact = entry.color;
+      snapped.push({
+        red: exact.red,
+        green: exact.green,
+        blue: exact.blue,
+        weight: exact.weight,
+        hex: rgbToHex(exact.red, exact.green, exact.blue)
+      });
+    }
+  }
+
+  return snapped;
+}
+
 function sampleImagePixels(image) {
+  const pixelArtInfo = getPixelArtInfo(image);
+  if (pixelArtInfo) {
+    let totalWeight = 0;
+    for (const color of pixelArtInfo.colors) {
+      totalWeight += color.weight;
+    }
+    const samples = [];
+    for (const color of pixelArtInfo.colors) {
+      const repeats = Math.max(1, Math.round((color.weight / totalWeight) * 12000));
+      for (let i = 0; i < repeats; i += 1) {
+        samples.push({ red: color.red, green: color.green, blue: color.blue });
+      }
+    }
+    return samples;
+  }
+
   const maxDimension = 160;
   const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
   const width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -415,15 +588,21 @@ function sampleImagePixels(image) {
 }
 
 function extractColorsByAlgorithm(image, algorithm, count) {
+  let result;
   switch (algorithm) {
     case 'kmeans':
-      return extractColorsKMeans(image, count);
+      result = extractColorsKMeans(image, count);
+      break;
     case 'median-cut':
-      return extractColorsMedianCut(image, count);
+      result = extractColorsMedianCut(image, count);
+      break;
     case 'original':
     default:
-      return extractColorsOriginal(image, count);
+      result = extractColorsOriginal(image, count);
+      break;
   }
+  const pixelArtInfo = getPixelArtInfo(image);
+  return pixelArtInfo ? snapToExactColors(result, pixelArtInfo.colors, count) : result;
 }
 
 function createMedianCutBox(pixels) {
@@ -1171,6 +1350,7 @@ function resetApp() {
   elements.fileInput.value = '';
   elements.imagePreview.removeAttribute('src');
   elements.imagePreview.alt = '';
+  updateImagePreviewPixelArt(null);
   elements.paletteGrid.innerHTML = '';
   elements.previewStage.innerHTML = '';
   elements.uiPreviewSection.hidden = true;

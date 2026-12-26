@@ -239,6 +239,11 @@
                 <div id="abstractStyleGroup" class="abstract-segmented" role="group" aria-label="Artwork style"></div>
               </div>
 
+              <div id="abstractBackgroundGroup" class="abstract-control-group" hidden>
+                <span class="abstract-label">Background</span>
+                <div id="abstractBackgroundOptions" class="abstract-bg-options" role="group" aria-label="Background color"></div>
+              </div>
+
               <div class="abstract-control-group abstract-sliders">
                 <div class="abstract-slider-row">
                   <div class="abstract-slider-meta">
@@ -330,6 +335,11 @@
               <div class="abstract-actions-row">
                 <button id="abstractGenerateButton" class="abstract-action-button abstract-generate-button" type="button">Generate</button>
                 <button id="abstractRegenerateButton" class="abstract-action-button" type="button">Regenerate</button>
+              </div>
+              <div class="abstract-control-group abstract-export-group">
+                <label class="abstract-label" for="abstractExportSize">Export size</label>
+                <select id="abstractExportSize" class="abstract-select"></select>
+                <p id="abstractExportHint" class="abstract-export-hint" hidden></p>
               </div>
               <button id="abstractDownloadButton" class="copy-css-button abstract-download-button" type="button" disabled><span>Download PNG</span><span class="button-arrow" aria-hidden="true">&#8595;</span></button>
             </div>

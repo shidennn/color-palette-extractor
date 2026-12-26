@@ -248,6 +248,9 @@
       mainVein = ensureMarbleContrast(candidates[mainCandIdx], bodyBase, 0.20, preferDir);
     }
     mainVein = settleIntoStone(mainVein, bodyBase);
+    if (oklabDist(mainVein, bodyBase) < 0.18) {
+      mainVein = ensureMarbleContrast(mainVein, bodyBase, 0.18, preferDir);
+    }
 
     const mainPoolLight = shiftOklabColor(
       mainVein,
@@ -1251,6 +1254,7 @@
 
   engine.registerStyle('marble', {
     label: 'Marble',
+    background: true,
     draw
   });
 })();

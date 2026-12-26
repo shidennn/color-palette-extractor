@@ -1,17 +1,14 @@
 (() => {
   'use strict';
 
-  const FLUID_WIDTH = 1600;
-  const FLUID_HEIGHT = 1000;
+  const FLUID_REF_WIDTH = 1600;
+  const FLUID_REF_HEIGHT = 1000;
+  const FLUID_REF_AREA = FLUID_REF_WIDTH * FLUID_REF_HEIGHT;
   const FLUID_MARGIN = 240;
-  const FLUID_PAD_WIDTH = FLUID_WIDTH + FLUID_MARGIN * 2;
-  const FLUID_PAD_HEIGHT = FLUID_HEIGHT + FLUID_MARGIN * 2;
-  const FLUID_GRID_WIDTH = 340;
-  const FLUID_GRID_HEIGHT = 240;
-  const WARP_COARSE_WIDTH = 201;
-  const WARP_COARSE_HEIGHT = 126;
-  const WARP_FINE_WIDTH = 801;
-  const WARP_FINE_HEIGHT = 501;
+  const FLUID_REF_PAD_WIDTH = FLUID_REF_WIDTH + FLUID_MARGIN * 2;
+  const FLUID_REF_PAD_HEIGHT = FLUID_REF_HEIGHT + FLUID_MARGIN * 2;
+  const FLUID_REF_GRID_WIDTH = 340;
+  const FLUID_REF_GRID_HEIGHT = 240;
 
   const IMAGE_MAX_LONG_SIDE = 1400;
   const IMAGE_FIELD_MAX_LONG = 480;
@@ -657,11 +654,51 @@
     return entries[entries.length - 1];
   }
 
+  function buildFluidGeometry(width, height) {
+    const scale = Math.sqrt((width * height) / FLUID_REF_AREA);
+    const vw = width / scale;
+    const vh = height / scale;
+    const padPxMargin = Math.max(1, Math.round(FLUID_MARGIN * scale));
+    const padPxW = width + padPxMargin * 2;
+    const padPxH = height + padPxMargin * 2;
+    const padVw = padPxW / scale;
+    const padVh = padPxH / scale;
+    const gw = Math.max(16, Math.round((padVw / FLUID_REF_PAD_WIDTH) * (FLUID_REF_GRID_WIDTH - 1)) + 1);
+    const gh = Math.max(16, Math.round((padVh / FLUID_REF_PAD_HEIGHT) * (FLUID_REF_GRID_HEIGHT - 1)) + 1);
+    const extentX = vw / FLUID_REF_WIDTH;
+    const extentY = vh / FLUID_REF_HEIGHT;
+    const refAspect = FLUID_REF_WIDTH / FLUID_REF_HEIGHT;
+    const elongation = Math.max(vw / vh, vh / vw) / refAspect;
+    const countScale = elongation > 1 ? 1 + (elongation - 1) * 0.65 : 1;
+    const lengthScale = Math.max(1, Math.max(vw, vh) / FLUID_REF_WIDTH);
+    return {
+      width,
+      height,
+      scale,
+      vw,
+      vh,
+      padPxMargin,
+      padPxW,
+      padPxH,
+      padVw,
+      padVh,
+      gw,
+      gh,
+      extentX,
+      extentY,
+      elongation,
+      countScale,
+      lengthScale
+    };
+  }
+
   // Smooth undistorted composition field (independent of distortion) keeps all ribbons silky and laminar.
-  async function createFluidCompositionField(seed, slicer) {
+  async function createFluidCompositionField(seed, geom, slicer) {
     const fieldRng = createRng(hashSeed(seed, 'fluid-field'));
     const noiseA = createSimplex2D(fieldRng);
     const noiseB = createSimplex2D(fieldRng);
+
+    const { vw, vh, padVw, padVh, gw, gh, extentX, extentY, elongation } = geom;
 
     const archetype = Math.floor(fieldRng() * 4);
     const quadrant = Math.floor(fieldRng() * 4);
@@ -669,15 +706,15 @@
     const cosA = Math.cos(sweepAngle);
     const sinA = Math.sin(sweepAngle);
 
-    const focalU = (fieldRng() - 0.5) * 0.52;
-    const focalV = (fieldRng() - 0.5) * 0.34;
+    const focalU = (fieldRng() - 0.5) * (0.52 * extentX);
+    const focalV = (fieldRng() - 0.5) * (0.34 * extentY);
     const phase1 = fieldRng() * Math.PI * 2;
     const phase2 = fieldRng() * Math.PI * 2;
     const spinSign = fieldRng() < 0.5 ? -1 : 1;
-    const bendU = focalU + (fieldRng() - 0.5) * 0.38;
-    const bendV = focalV + (fieldRng() - 0.5) * 0.28;
-    const arcCenterU = (fieldRng() < 0.5 ? -1 : 1) * (0.68 + fieldRng() * 0.42);
-    const arcCenterV = (fieldRng() < 0.5 ? -1 : 1) * (0.52 + fieldRng() * 0.38);
+    const bendU = focalU + (fieldRng() - 0.5) * (0.38 * extentX);
+    const bendV = focalV + (fieldRng() - 0.5) * (0.28 * extentY);
+    const arcCenterU = (fieldRng() < 0.5 ? -1 : 1) * (0.68 + fieldRng() * 0.42) * extentX;
+    const arcCenterV = (fieldRng() < 0.5 ? -1 : 1) * (0.52 + fieldRng() * 0.38) * extentY;
 
     const ox1 = (fieldRng() - 0.5) * 40;
     const oy1 = (fieldRng() - 0.5) * 40;
@@ -690,8 +727,8 @@
 
     // Reserve one calm atmospheric zone opposite the focal current even at high complexity.
     const calmSide = fieldRng() < 0.5 ? 1 : -1;
-    const calmU = clamp(focalU - sinA * calmSide * 0.56, -0.68, 0.68);
-    const calmV = clamp(focalV + cosA * calmSide * 0.42, -0.42, 0.42);
+    const calmU = clamp(focalU - sinA * calmSide * (0.56 * extentX), -0.68 * extentX, 0.68 * extentX);
+    const calmV = clamp(focalV + cosA * calmSide * (0.42 * extentY), -0.42 * extentY, 0.42 * extentY);
 
     function evalMacroPotential(u, v) {
       const rx = u * cosA + v * sinA;
@@ -712,10 +749,13 @@
     }
 
     const focalPsi = evalMacroPotential(focalU, focalV);
-    const focalBand = 0.29;
+    const absSinA = Math.abs(sinA);
+    const absCosA = Math.abs(cosA);
+    const crossSpan = absSinA * (vw / (2 * FLUID_REF_HEIGHT)) + absCosA * (vh / (2 * FLUID_REF_HEIGHT));
+    const refCrossSpan = absSinA * (FLUID_REF_WIDTH / (2 * FLUID_REF_HEIGHT)) + absCosA * 0.5;
+    const bandScale = Math.max(1, crossSpan / refCrossSpan, elongation > 1 ? 1 + (elongation - 1) * 0.45 : 1);
+    const focalBand = 0.29 * bandScale;
 
-    const gw = FLUID_GRID_WIDTH;
-    const gh = FLUID_GRID_HEIGHT;
     const cellCount = gw * gh;
     const psiGrid = new Float32Array(cellCount);
     const toneGrid = new Float32Array(cellCount);
@@ -723,17 +763,17 @@
     const vyGrid = new Float32Array(cellCount);
     const shadeGrid = new Float32Array(cellCount);
 
-    const halfPadW = FLUID_PAD_WIDTH * 0.5;
-    const halfPadH = FLUID_PAD_HEIGHT * 0.5;
-    const invH = 1 / FLUID_HEIGHT;
+    const halfPadW = padVw * 0.5;
+    const halfPadH = padVh * 0.5;
+    const invH = 1 / FLUID_REF_HEIGHT;
 
     for (let gy = 0; gy < gh; gy += 1) {
       if ((gy & 31) === 0 && !(await slicer.maybeYield())) return null;
-      const py = (gy / (gh - 1)) * FLUID_PAD_HEIGHT;
+      const py = (gy / (gh - 1)) * padVh;
       const v = (py - halfPadH) * invH;
       const rowOffset = gy * gw;
       for (let gx = 0; gx < gw; gx += 1) {
-        const px = (gx / (gw - 1)) * FLUID_PAD_WIDTH;
+        const px = (gx / (gw - 1)) * padVw;
         const u = (px - halfPadW) * invH;
         const macroPsi = evalMacroPotential(u, v);
 
@@ -748,8 +788,8 @@
       }
     }
 
-    const du = (FLUID_PAD_WIDTH * invH) / (gw - 1);
-    const dv = (FLUID_PAD_HEIGHT * invH) / (gh - 1);
+    const du = (padVw * invH) / (gw - 1);
+    const dv = (padVh * invH) / (gh - 1);
     const invTwoDu = 1 / (2 * du);
     const invTwoDv = 1 / (2 * dv);
 
@@ -780,8 +820,8 @@
     }
 
     function sampleVelocity(px, py, out) {
-      const fx = clamp((px / FLUID_PAD_WIDTH) * (gw - 1), 0, gw - 1);
-      const fy = clamp((py / FLUID_PAD_HEIGHT) * (gh - 1), 0, gh - 1);
+      const fx = clamp((px / padVw) * (gw - 1), 0, gw - 1);
+      const fy = clamp((py / padVh) * (gh - 1), 0, gh - 1);
       const x0 = Math.floor(fx);
       const y0 = Math.floor(fy);
       const x1 = x0 < gw - 1 ? x0 + 1 : x0;
@@ -823,14 +863,16 @@
     return {
       gw,
       gh,
+      padVw,
+      padVh,
       toneGrid,
       shadeGrid,
       lightX,
       lightY,
-      focalViewX: FLUID_WIDTH * 0.5 + focalU * FLUID_HEIGHT,
-      focalViewY: FLUID_HEIGHT * 0.5 + focalV * FLUID_HEIGHT,
-      calmViewX: FLUID_WIDTH * 0.5 + calmU * FLUID_HEIGHT,
-      calmViewY: FLUID_HEIGHT * 0.5 + calmV * FLUID_HEIGHT,
+      focalViewX: vw * 0.5 + focalU * FLUID_REF_HEIGHT,
+      focalViewY: vh * 0.5 + focalV * FLUID_REF_HEIGHT,
+      calmViewX: vw * 0.5 + calmU * FLUID_REF_HEIGHT,
+      calmViewY: vh * 0.5 + calmV * FLUID_REF_HEIGHT,
       sampleVelocity,
       placementScore
     };
@@ -848,7 +890,11 @@
     const shadeStrength = palette.isAllDark ? 0.065 : (palette.isAllLight ? 0.06 : 0.055);
 
     for (let gy = 0; gy < field.gh; gy += 1) {
-      if ((gy & 31) === 0 && !(await slicer.maybeYield())) return false;
+      if ((gy & 31) === 0 && !(await slicer.maybeYield())) {
+        baseCanvas.width = 0;
+        baseCanvas.height = 0;
+        return false;
+      }
       const rowOffset = gy * field.gw;
       const bayerRow = (gy & 3) * 4;
       for (let gx = 0; gx < field.gw; gx += 1) {
@@ -877,7 +923,9 @@
     baseCtx.putImageData(imageData, 0, 0);
     targetCtx.imageSmoothingEnabled = true;
     targetCtx.imageSmoothingQuality = 'high';
-    targetCtx.drawImage(baseCanvas, 0, 0, FLUID_PAD_WIDTH, FLUID_PAD_HEIGHT);
+    targetCtx.drawImage(baseCanvas, 0, 0, field.padVw, field.padVh);
+    baseCanvas.width = 0;
+    baseCanvas.height = 0;
     return true;
   }
 
@@ -888,6 +936,8 @@
     const vel = [0, 0];
     const midVel = [0, 0];
     const pad = 180;
+    const maxX = field.padVw + pad;
+    const maxY = field.padVh + pad;
 
     const backX = new Float32Array(half + 1);
     const backY = new Float32Array(half + 1);
@@ -905,7 +955,7 @@
       backX[i] = cx;
       backY[i] = cy;
       backCount = i;
-      if (cx < -pad || cx > FLUID_PAD_WIDTH + pad || cy < -pad || cy > FLUID_PAD_HEIGHT + pad) break;
+      if (cx < -pad || cx > maxX || cy < -pad || cy > maxY) break;
     }
 
     let writeIndex = 0;
@@ -925,7 +975,7 @@
       outX[writeIndex] = cx;
       outY[writeIndex] = cy;
       writeIndex += 1;
-      if (cx < -pad || cx > FLUID_PAD_WIDTH + pad || cy < -pad || cy > FLUID_PAD_HEIGHT + pad) break;
+      if (cx < -pad || cx > maxX || cy < -pad || cy > maxY) break;
     }
 
     return Math.min(writeIndex, total);
@@ -1018,13 +1068,15 @@
   }
 
   function pickFluidAnchor(field, rng, focusCandidates, marginInset) {
-    let bestX = FLUID_PAD_WIDTH * 0.5;
-    let bestY = FLUID_PAD_HEIGHT * 0.5;
+    let bestX = field.padVw * 0.5;
+    let bestY = field.padVh * 0.5;
     let bestScore = -1;
-    const minX = marginInset;
-    const maxX = FLUID_PAD_WIDTH - marginInset;
-    const minY = marginInset;
-    const maxY = FLUID_PAD_HEIGHT - marginInset;
+    const insetX = Math.min(marginInset, field.padVw * 0.45);
+    const insetY = Math.min(marginInset, field.padVh * 0.45);
+    const minX = insetX;
+    const maxX = field.padVw - insetX;
+    const minY = insetY;
+    const maxY = field.padVh - insetY;
     for (let c = 0; c < focusCandidates; c += 1) {
       const x = minX + rng() * (maxX - minX);
       const y = minY + rng() * (maxY - minY);
@@ -1039,25 +1091,31 @@
   }
 
   // Large soft blooms anchor flow = 0 and provide atmospheric depth under parallel streams.
-  async function drawFluidBlooms(ctx, field, palette, complexityNorm, flowNorm, seed, slicer, buffers) {
+  async function drawFluidBlooms(ctx, field, geom, palette, complexityNorm, flowNorm, seed, slicer, buffers) {
     const bloomsRng = createRng(hashSeed(seed, 'fluid-shapes'));
     const colorCount = palette.entries.length;
     const minBlooms = Math.max(5, Math.min(colorCount, 8));
-    const bloomCount = Math.round(minBlooms + 10 * complexityNorm);
+    const bloomCount = Math.round((minBlooms + 10 * complexityNorm) * geom.countScale);
     const spineX = buffers.spineX;
     const spineY = buffers.spineY;
 
+    const cloudW = Math.max(1, Math.round(geom.padVw * 0.5));
+    const cloudH = Math.max(1, Math.round(geom.padVh * 0.5));
     const cloudCanvas = document.createElement('canvas');
-    cloudCanvas.width = FLUID_PAD_WIDTH / 2;
-    cloudCanvas.height = FLUID_PAD_HEIGHT / 2;
+    cloudCanvas.width = cloudW;
+    cloudCanvas.height = cloudH;
     const cloudCtx = cloudCanvas.getContext('2d');
     if (!cloudCtx) throw new Error('Unable to acquire 2D rendering context for bloom layer.');
-    cloudCtx.scale(0.5, 0.5);
+    cloudCtx.scale(cloudW / geom.padVw, cloudH / geom.padVh);
 
     const bloomEmphasis = 1.28 - 0.36 * flowNorm;
 
     for (let i = 0; i < bloomCount; i += 1) {
-      if ((i & 3) === 0 && !(await slicer.maybeYield())) return false;
+      if ((i & 3) === 0 && !(await slicer.maybeYield())) {
+        cloudCanvas.width = 0;
+        cloudCanvas.height = 0;
+        return false;
+      }
 
       // Fixed RNG tuple per bloom preserves smooth slider evolution.
       const focusCandidates = i < 2 ? 2 : 3;
@@ -1078,7 +1136,7 @@
       const bloomColor = { ...mixedLab, ...mixedRgb };
       const lightColor = shiftOklabColor(bloomColor, palette.highlightDelta * 0.58, 0.95);
 
-      const stepCount = Math.round(lerp(8, 52, flowNorm) * (0.72 + 0.56 * lengthRoll));
+      const stepCount = Math.round(lerp(8, 52, flowNorm) * (0.72 + 0.56 * lengthRoll) * geom.lengthScale);
       const stepLen = lerp(18, 22, flowNorm);
       const count = traceFluidSpine(field, pos.x, pos.y, stepCount, stepLen, dirSign, spineX, spineY);
       if (count < 4) continue;
@@ -1108,16 +1166,18 @@
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(cloudCanvas, 0, 0, FLUID_PAD_WIDTH, FLUID_PAD_HEIGHT);
+    ctx.drawImage(cloudCanvas, 0, 0, geom.padVw, geom.padVh);
+    cloudCanvas.width = 0;
+    cloudCanvas.height = 0;
     return true;
   }
 
   // Parallel silk ribbon bundles with dramatic width hierarchy (broad veils, medium satin, hair-fine).
-  async function drawFluidRibbonBundles(ctx, field, palette, complexityNorm, flowNorm, seed, slicer, buffers) {
+  async function drawFluidRibbonBundles(ctx, field, geom, palette, complexityNorm, flowNorm, seed, slicer, buffers) {
     const bundleRng = createRng(hashSeed(seed, 'fluid-ribbons'));
     const colorCount = palette.entries.length;
-    const bundleCount = Math.round(3 + 8 * complexityNorm);
-    const maxBundles = 11;
+    const bundleCount = Math.round((3 + 8 * complexityNorm) * geom.countScale);
+    const maxBundles = Math.max(11, Math.ceil(11 * geom.countScale));
     const maxSiblingsPerBundle = 14;
     const spineX = buffers.spineX;
     const spineY = buffers.spineY;
@@ -1185,12 +1245,12 @@
         const crestColor = shiftOklabColor(veilColor, palette.highlightDelta * 0.78, 0.96);
 
         const lateralOffset = sib.laneRoll * (60 + bundle.spreadRoll * 95);
-        const alongOffset = sib.alongRoll * 110;
+        const alongOffset = sib.alongRoll * (110 * geom.lengthScale);
         const startX = bundle.anchor.x + nx * lateralOffset + vel[0] * alongOffset;
         const startY = bundle.anchor.y + ny * lateralOffset + vel[1] * alongOffset;
 
         const stepLen = lerp(11.5, 13.5, flowNorm);
-        const stepCount = Math.round(lerp(34, 184, Math.pow(flowNorm, 0.88)) * (0.76 + 0.44 * bundle.lengthRoll));
+        const stepCount = Math.round(lerp(34, 184, Math.pow(flowNorm, 0.88)) * (0.76 + 0.44 * bundle.lengthRoll) * geom.lengthScale);
         const count = traceFluidSpine(field, startX, startY, stepCount, stepLen, bundle.dirSign, spineX, spineY);
         if (count < 5) continue;
 
@@ -1249,12 +1309,12 @@
         const crestColor = shiftOklabColor(ribbonColor, palette.highlightDelta * (0.74 + 0.32 * sib.shadeRoll), 0.96);
 
         const lateralOffset = sib.laneRoll * bundleSpread;
-        const alongOffset = sib.alongRoll * 140;
+        const alongOffset = sib.alongRoll * (140 * geom.lengthScale);
         const startX = bundle.anchor.x + nx * lateralOffset + vel[0] * alongOffset;
         const startY = bundle.anchor.y + ny * lateralOffset + vel[1] * alongOffset;
 
         const stepLen = lerp(10.5, 13.0, flowNorm);
-        const stepCount = Math.round(lerp(28, 192, Math.pow(flowNorm, 0.86)) * (0.72 + 0.52 * sib.lengthRoll));
+        const stepCount = Math.round(lerp(28, 192, Math.pow(flowNorm, 0.86)) * (0.72 + 0.52 * sib.lengthRoll) * geom.lengthScale);
         const count = traceFluidSpine(field, startX, startY, stepCount, stepLen, bundle.dirSign, spineX, spineY);
         if (count < 5) continue;
 
@@ -1304,12 +1364,12 @@
             : source;
 
           const lateralOffset = (sib.laneRoll + ((f & 1) ? 0.14 : -0.14)) * bundleSpread;
-          const alongOffset = sib.alongRoll * 170;
+          const alongOffset = sib.alongRoll * (170 * geom.lengthScale);
           const startX = bundle.anchor.x + nx * lateralOffset + vel[0] * alongOffset;
           const startY = bundle.anchor.y + ny * lateralOffset + vel[1] * alongOffset;
 
           const stepLen = lerp(10, 12.5, flowNorm);
-          const stepCount = Math.round(lerp(42, 198, flowNorm) * (0.7 + 0.55 * sib.lengthRoll));
+          const stepCount = Math.round(lerp(42, 198, flowNorm) * (0.7 + 0.55 * sib.lengthRoll) * geom.lengthScale);
           const count = traceFluidSpine(field, startX, startY, stepCount, stepLen, bundle.dirSign, spineX, spineY);
           if (count < 5) continue;
 
@@ -1329,10 +1389,10 @@
   }
 
   // Fine luminous highlight strands along the focal currents (virtually absent at flow = 0).
-  async function drawFluidHighlightStrands(ctx, field, palette, complexityNorm, flowNorm, seed, slicer, buffers) {
+  async function drawFluidHighlightStrands(ctx, field, geom, palette, complexityNorm, flowNorm, seed, slicer, buffers) {
     const strandRng = createRng(hashSeed(seed, 'fluid-strands'));
     const strandActivity = smoothstep(0.08, 0.95, flowNorm);
-    const strandCount = Math.round((4 + 40 * complexityNorm) * strandActivity);
+    const strandCount = Math.round((4 + 40 * complexityNorm) * strandActivity * geom.countScale);
     if (strandCount <= 0) return true;
 
     const spineX = buffers.spineX;
@@ -1354,7 +1414,7 @@
       const glintColor = shiftOklabColor(sourceColor, palette.highlightDelta * 1.18, 0.92);
 
       const stepLen = lerp(10, 12.6, flowNorm);
-      const stepCount = Math.round(lerp(46, 198, flowNorm) * (0.68 + 0.56 * lengthRoll));
+      const stepCount = Math.round(lerp(46, 198, flowNorm) * (0.68 + 0.56 * lengthRoll) * geom.lengthScale);
       const count = traceFluidSpine(field, pos.x, pos.y, stepCount, stepLen, dirSign, spineX, spineY);
       if (count < 5) continue;
 
@@ -1370,7 +1430,7 @@
     return true;
   }
 
-  // Separable 4x Catmull-Rom upsampler turns a 201x126 advection map into a C1-smooth 801x501 map.
+  // Separable 4x Catmull-Rom upsampler turns a coarse advection map into a C1-smooth fine map.
   function upsampleWarpMap4x(coarse, fine, cw, ch) {
     const fw = (cw - 1) * 4 + 1;
     const fh = (ch - 1) * 4 + 1;
@@ -1438,14 +1498,16 @@
   }
 
   // Continuous, invertible paper-marbling warp via multi-step RK2 backward advection in curl noise.
-  async function applyFluidMarblingWarp(padCanvas, outCtx, distortionNorm, seed, slicer) {
+  async function applyFluidMarblingWarp(padCanvas, outCtx, geom, distortionNorm, seed, slicer) {
+    const { width, height, scale, vw, vh, padVw, padVh, padPxW, padPxH, padPxMargin } = geom;
+
     if (distortionNorm <= 0.001) {
       outCtx.imageSmoothingEnabled = true;
       outCtx.imageSmoothingQuality = 'high';
       outCtx.drawImage(
         padCanvas,
-        FLUID_MARGIN, FLUID_MARGIN, FLUID_WIDTH, FLUID_HEIGHT,
-        0, 0, FLUID_WIDTH, FLUID_HEIGHT
+        padPxMargin, padPxMargin, width, height,
+        0, 0, width, height
       );
       return true;
     }
@@ -1488,17 +1550,19 @@
       out[1] = vy;
     }
 
-    const cw = WARP_COARSE_WIDTH;
-    const ch = WARP_COARSE_HEIGHT;
+    const cCellsX = Math.max(8, Math.round(vw / 8));
+    const cCellsY = Math.max(8, Math.round(vh / 8));
+    const cw = cCellsX + 1;
+    const ch = cCellsY + 1;
     const coarseX = new Float32Array(cw * ch);
     const coarseY = new Float32Array(cw * ch);
     const v1 = [0, 0];
     const v2 = [0, 0];
-    const invH = 1 / FLUID_HEIGHT;
-    const halfW = FLUID_WIDTH * 0.5;
-    const halfH = FLUID_HEIGHT * 0.5;
-    const halfPadW = FLUID_PAD_WIDTH * 0.5;
-    const halfPadH = FLUID_PAD_HEIGHT * 0.5;
+    const invH = 1 / FLUID_REF_HEIGHT;
+    const halfW = vw * 0.5;
+    const halfH = vh * 0.5;
+    const halfPadW = padVw * 0.5;
+    const halfPadH = padVh * 0.5;
 
     function integratePoint(px, py, out) {
       let u = (px - halfW) * invH;
@@ -1509,17 +1573,17 @@
         u -= v2[0] * dt;
         v -= v2[1] * dt;
       }
-      out[0] = halfPadW + u * FLUID_HEIGHT;
-      out[1] = halfPadH + v * FLUID_HEIGHT;
+      out[0] = halfPadW + u * FLUID_REF_HEIGHT;
+      out[1] = halfPadH + v * FLUID_REF_HEIGHT;
     }
 
     const advected = [0, 0];
     for (let gy = 0; gy < ch; gy += 1) {
       if ((gy & 7) === 0 && !(await slicer.maybeYield())) return false;
-      const py = (gy / (ch - 1)) * FLUID_HEIGHT;
+      const py = (gy / (ch - 1)) * vh;
       const rowOffset = gy * cw;
       for (let gx = 0; gx < cw; gx += 1) {
-        const px = (gx / (cw - 1)) * FLUID_WIDTH;
+        const px = (gx / (cw - 1)) * vw;
         integratePoint(px, py, advected);
         const idx = rowOffset + gx;
         coarseX[idx] = advected[0];
@@ -1529,8 +1593,8 @@
 
     if (!(await slicer.maybeYield())) return false;
 
-    const fw = WARP_FINE_WIDTH;
-    const fh = WARP_FINE_HEIGHT;
+    const fw = cCellsX * 4 + 1;
+    const fh = cCellsY * 4 + 1;
     const fineX = new Float32Array(fw * fh);
     const fineY = new Float32Array(fw * fh);
     upsampleWarpMap4x(coarseX, fineX, cw, ch);
@@ -1538,12 +1602,11 @@
 
     if (!(await slicer.maybeYield())) return false;
 
-    // Detect coarse cells with high corner-to-corner stretch (> 2.4 source px / output px),
+    // Detect coarse cells with high corner-to-corner stretch (> 2.4 source units / output unit),
     // dilate by one cell, and replace interpolated fine points with exact RK2 trajectories.
-    const cCellsX = cw - 1;
-    const cCellsY = ch - 1;
     const rawMask = new Uint8Array(cCellsX * cCellsY);
-    const edgeLimitSq = (2.4 * 8) * (2.4 * 8);
+    const coarseStep = Math.max(vw / cCellsX, vh / cCellsY);
+    const edgeLimitSq = (2.4 * coarseStep) * (2.4 * coarseStep);
     const diagLimitSq = edgeLimitSq * 2;
     let anyHighShear = false;
 
@@ -1575,6 +1638,9 @@
         }
       }
     }
+
+    const fineStepX = vw / (fw - 1);
+    const fineStepY = vh / (fh - 1);
 
     if (anyHighShear) {
       const dilatedMask = new Uint8Array(cCellsX * cCellsY);
@@ -1612,7 +1678,7 @@
         const bRow0 = gy * cw;
         const bRow1 = (gy + 1) * cw;
         const fRow = fy * fw;
-        const py = fy * 2;
+        const py = fy * fineStepY;
         const isCoarseRow = (fy & 3) === 0;
 
         for (let fx = 0; fx < fw; fx += 1) {
@@ -1625,7 +1691,7 @@
             + (blendGrid[bRow1 + gx] * (1 - tx) + blendGrid[bRow1 + gx + 1] * tx) * ty;
           if (w <= 0.001) continue;
 
-          integratePoint(fx * 2, py, advected);
+          integratePoint(fx * fineStepX, py, advected);
           const fIdx = fRow + fx;
           if (w >= 0.999) {
             fineX[fIdx] = advected[0];
@@ -1642,20 +1708,33 @@
 
     const padCtx = padCanvas.getContext('2d', { willReadFrequently: true });
     if (!padCtx) throw new Error('Unable to acquire 2D context for marbling source readback.');
-    const padData = padCtx.getImageData(0, 0, FLUID_PAD_WIDTH, FLUID_PAD_HEIGHT).data;
-    const outImage = outCtx.createImageData(FLUID_WIDTH, FLUID_HEIGHT);
+    const padData = padCtx.getImageData(0, 0, padPxW, padPxH).data;
+    const outImage = outCtx.createImageData(width, height);
     const outData = outImage.data;
     const sample = [0, 0, 0];
 
-    const cellsX = FLUID_WIDTH / 2;
-    const cellsY = FLUID_HEIGHT / 2;
+    const cellsX = fw - 1;
+    const cellsY = fh - 1;
+    const invTwoFineStepX = 0.5 / fineStepX;
+    const invTwoFineStepY = 0.5 / fineStepY;
+    const invCellOutX = cellsX / width;
+    const invCellOutY = cellsY / height;
+    const yieldMask = scale > 1.4 ? 1 : 7;
 
     for (let cy = 0; cy < cellsY; cy += 1) {
-      if ((cy & 7) === 0 && !(await slicer.maybeYield())) return false;
+      if ((cy & yieldMask) === 0 && !(await slicer.maybeYield())) return false;
+      const yStart = cy === 0 ? 0 : Math.ceil((cy * height) / cellsY);
+      const yEnd = cy === cellsY - 1 ? height : Math.ceil(((cy + 1) * height) / cellsY);
+      if (yStart >= yEnd) continue;
+
       const fRow0 = cy * fw;
       const fRow1 = (cy + 1) * fw;
 
       for (let cx = 0; cx < cellsX; cx += 1) {
+        const xStart = cx === 0 ? 0 : Math.ceil((cx * width) / cellsX);
+        const xEnd = cx === cellsX - 1 ? width : Math.ceil(((cx + 1) * width) / cellsX);
+        if (xStart >= xEnd) continue;
+
         const i00 = fRow0 + cx;
         const i10 = i00 + 1;
         const i01 = fRow1 + cx;
@@ -1671,10 +1750,10 @@
         const sy11 = fineY[i11];
 
         // SVD of the 2x2 cell Jacobian gives exact principal stretch axes for anisotropic sampling.
-        const jxx = ((sx10 - sx00) + (sx11 - sx01)) * 0.25;
-        const jyx = ((sy10 - sy00) + (sy11 - sy01)) * 0.25;
-        const jxy = ((sx01 - sx00) + (sx11 - sx10)) * 0.25;
-        const jyy = ((sy01 - sy00) + (sy11 - sy10)) * 0.25;
+        const jxx = ((sx10 - sx00) + (sx11 - sx01)) * invTwoFineStepX;
+        const jyx = ((sy10 - sy00) + (sy11 - sy01)) * invTwoFineStepX;
+        const jxy = ((sx01 - sx00) + (sx11 - sx10)) * invTwoFineStepY;
+        const jyy = ((sy01 - sy00) + (sy11 - sy10)) * invTwoFineStepY;
 
         const gramE = jxx * jxx + jyx * jyx;
         const gramG = jxy * jxy + jyy * jyy;
@@ -1707,24 +1786,27 @@
           p2y = -jyx * u1y + jyy * u1x;
         }
 
-        const baseOutX = cx * 2;
-        const baseOutY = cy * 2;
         const invSamples = 1 / (nMajor * nMinor);
 
-        for (let oy = 0; oy < 2; oy += 1) {
-          const ty = oy * 0.5;
-          const outRowOffset = (baseOutY + oy) * FLUID_WIDTH;
-          for (let ox = 0; ox < 2; ox += 1) {
-            const tx = ox * 0.5;
-            const sx = (sx00 * (1 - tx) + sx10 * tx) * (1 - ty) + (sx01 * (1 - tx) + sx11 * tx) * ty;
-            const sy = (sy00 * (1 - tx) + sy10 * tx) * (1 - ty) + (sy01 * (1 - tx) + sy11 * tx) * ty;
+        for (let y = yStart; y < yEnd; y += 1) {
+          const rawTy = y * invCellOutY - cy;
+          const ty = rawTy < 0 ? 0 : (rawTy > 1 ? 1 : rawTy);
+          const oneMinusTy = 1 - ty;
+          const outRowOffset = y * width;
+
+          for (let x = xStart; x < xEnd; x += 1) {
+            const rawTx = x * invCellOutX - cx;
+            const tx = rawTx < 0 ? 0 : (rawTx > 1 ? 1 : rawTx);
+            const oneMinusTx = 1 - tx;
+            const sx = ((sx00 * oneMinusTx + sx10 * tx) * oneMinusTy + (sx01 * oneMinusTx + sx11 * tx) * ty) * scale;
+            const sy = ((sy00 * oneMinusTx + sy10 * tx) * oneMinusTy + (sy01 * oneMinusTx + sy11 * tx) * ty) * scale;
 
             let r = 0;
             let g = 0;
             let b = 0;
 
             if (nMajor === 1) {
-              sampleRgbaMirrored(padData, FLUID_PAD_WIDTH, FLUID_PAD_HEIGHT, sx, sy, sample);
+              sampleRgbaMirrored(padData, padPxW, padPxH, sx, sy, sample);
               r = sample[0];
               g = sample[1];
               b = sample[2];
@@ -1732,7 +1814,7 @@
               for (let k = 0; k < nMajor; k += 1) {
                 const a1 = (k + 0.5) / nMajor - 0.5;
                 sampleRgbaMirrored(
-                  padData, FLUID_PAD_WIDTH, FLUID_PAD_HEIGHT,
+                  padData, padPxW, padPxH,
                   sx + a1 * p1x,
                   sy + a1 * p1y,
                   sample
@@ -1752,7 +1834,7 @@
                 for (let k = 0; k < nMajor; k += 1) {
                   const a1 = (k + 0.5) / nMajor - 0.5;
                   sampleRgbaMirrored(
-                    padData, FLUID_PAD_WIDTH, FLUID_PAD_HEIGHT,
+                    padData, padPxW, padPxH,
                     baseX + a1 * p1x,
                     baseY + a1 * p1y,
                     sample
@@ -1767,7 +1849,7 @@
               b *= invSamples;
             }
 
-            const dst = (outRowOffset + baseOutX + ox) * 4;
+            const dst = (outRowOffset + x) * 4;
             outData[dst] = clamp(Math.round(r), 0, 255);
             outData[dst + 1] = clamp(Math.round(g), 0, 255);
             outData[dst + 2] = clamp(Math.round(b), 0, 255);
@@ -1782,26 +1864,42 @@
   }
 
   // Soft post-warp directional light, shadow counterweight, and fine anti-banding grain.
-  function applyFluidAtmosphere(ctx, field, palette, seed) {
-    const lightCx = clamp(field.focalViewX + field.lightX * 220, 180, FLUID_WIDTH - 180);
-    const lightCy = clamp(field.focalViewY + field.lightY * 160, 140, FLUID_HEIGHT - 140);
-    const lightGrad = ctx.createRadialGradient(lightCx, lightCy, 60, lightCx, lightCy, 960);
+  function applyFluidAtmosphere(ctx, field, geom, palette, seed) {
+    const { width, height, scale, vw, vh } = geom;
+    const diagScale = Math.hypot(vw, vh) / Math.hypot(FLUID_REF_WIDTH, FLUID_REF_HEIGHT);
+
+    ctx.save();
+    ctx.scale(scale, scale);
+
+    const lightMinX = Math.min(180, vw * 0.25);
+    const lightMaxX = Math.max(vw - 180, vw * 0.75);
+    const lightMinY = Math.min(140, vh * 0.25);
+    const lightMaxY = Math.max(vh - 140, vh * 0.75);
+    const lightCx = clamp(field.focalViewX + field.lightX * 220, lightMinX, lightMaxX);
+    const lightCy = clamp(field.focalViewY + field.lightY * 160, lightMinY, lightMaxY);
+    const lightGrad = ctx.createRadialGradient(lightCx, lightCy, 60, lightCx, lightCy, 960 * diagScale);
     const glowAlpha = palette.isAllLight ? 0.08 : (palette.isAllDark ? 0.16 : 0.12);
     lightGrad.addColorStop(0, rgbaString(palette.globalGlow, glowAlpha));
     lightGrad.addColorStop(0.55, rgbaString(palette.globalGlow, glowAlpha * 0.32));
     lightGrad.addColorStop(1, rgbaString(palette.globalGlow, 0));
     ctx.fillStyle = lightGrad;
-    ctx.fillRect(0, 0, FLUID_WIDTH, FLUID_HEIGHT);
+    ctx.fillRect(0, 0, vw, vh);
 
-    const shadowCx = clamp(field.calmViewX, 120, FLUID_WIDTH - 120);
-    const shadowCy = clamp(field.calmViewY, 100, FLUID_HEIGHT - 100);
-    const shadowGrad = ctx.createRadialGradient(shadowCx, shadowCy, 80, shadowCx, shadowCy, 1180);
+    const shadowMinX = Math.min(120, vw * 0.25);
+    const shadowMaxX = Math.max(vw - 120, vw * 0.75);
+    const shadowMinY = Math.min(100, vh * 0.25);
+    const shadowMaxY = Math.max(vh - 100, vh * 0.75);
+    const shadowCx = clamp(field.calmViewX, shadowMinX, shadowMaxX);
+    const shadowCy = clamp(field.calmViewY, shadowMinY, shadowMaxY);
+    const shadowGrad = ctx.createRadialGradient(shadowCx, shadowCy, 80, shadowCx, shadowCy, 1180 * diagScale);
     const shadowAlpha = palette.isAllDark ? 0.18 : (palette.isAllLight ? 0.17 : 0.20);
     shadowGrad.addColorStop(0, rgbaString(palette.globalShadow, shadowAlpha));
     shadowGrad.addColorStop(0.58, rgbaString(palette.globalShadow, shadowAlpha * 0.36));
     shadowGrad.addColorStop(1, rgbaString(palette.globalShadow, 0));
     ctx.fillStyle = shadowGrad;
-    ctx.fillRect(0, 0, FLUID_WIDTH, FLUID_HEIGHT);
+    ctx.fillRect(0, 0, vw, vh);
+
+    ctx.restore();
 
     const grainRng = createRng(hashSeed(seed, 'fluid-grain'));
     const grainSize = 256;
@@ -1822,15 +1920,19 @@
       }
       grainCtx.putImageData(grainData, 0, 0);
 
+      // Apply grain at 1:1 device pixels so high-res exports keep fine texture without blocky tiles.
       const pattern = ctx.createPattern(grainCanvas, 'repeat');
       if (pattern) {
         ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 0.016;
         ctx.fillStyle = pattern;
-        ctx.fillRect(0, 0, FLUID_WIDTH, FLUID_HEIGHT);
+        ctx.fillRect(0, 0, width, height);
         ctx.restore();
       }
     }
+    grainCanvas.width = 0;
+    grainCanvas.height = 0;
   }
 
   async function renderFluid(options = {}) {
@@ -1841,10 +1943,15 @@
       distortion = 50,
       flow = 50,
       seed = 42,
-      signal
+      signal,
+      width = FLUID_REF_WIDTH,
+      height = FLUID_REF_HEIGHT
     } = options;
 
     validateTargetCanvas(canvas);
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+      throw new RangeError('AbstractEngine.renderFluid requires positive integer width and height.');
+    }
     if (signal && signal.aborted) return false;
 
     const cleanColors = normalizePalette(colors);
@@ -1852,23 +1959,26 @@
     const distortionNorm = clampSlider(distortion, 50) / 100;
     const flowNorm = clampSlider(flow, 50) / 100;
     const cleanSeed = normalizeSeed(seed, 42);
+    const geom = buildFluidGeometry(width, height);
 
     const slicer = createTimeSlicer(signal);
+    const padCanvas = document.createElement('canvas');
+    const offscreen = document.createElement('canvas');
     try {
       const palette = buildFluidPalette(cleanColors);
-      const field = await createFluidCompositionField(cleanSeed, slicer);
+      const field = await createFluidCompositionField(cleanSeed, geom, slicer);
       if (!field) return false;
 
-      const padCanvas = document.createElement('canvas');
-      padCanvas.width = FLUID_PAD_WIDTH;
-      padCanvas.height = FLUID_PAD_HEIGHT;
+      padCanvas.width = geom.padPxW;
+      padCanvas.height = geom.padPxH;
       const padCtx = padCanvas.getContext('2d');
       if (!padCtx) throw new Error('Unable to acquire 2D rendering context for padded fluid canvas.');
+      padCtx.setTransform(geom.scale, 0, 0, geom.scale, 0, 0);
 
       const okBase = await renderFluidBase(padCtx, field, palette, slicer);
       if (!okBase) return false;
 
-      const maxSpinePoints = 240;
+      const maxSpinePoints = Math.ceil(240 * geom.lengthScale);
       const buffers = {
         spineX: new Float32Array(maxSpinePoints),
         spineY: new Float32Array(maxSpinePoints),
@@ -1878,31 +1988,36 @@
         rightY: new Float32Array(maxSpinePoints)
       };
 
-      const okBlooms = await drawFluidBlooms(padCtx, field, palette, complexityNorm, flowNorm, cleanSeed, slicer, buffers);
+      const okBlooms = await drawFluidBlooms(padCtx, field, geom, palette, complexityNorm, flowNorm, cleanSeed, slicer, buffers);
       if (!okBlooms) return false;
 
-      const okRibbons = await drawFluidRibbonBundles(padCtx, field, palette, complexityNorm, flowNorm, cleanSeed, slicer, buffers);
+      const okRibbons = await drawFluidRibbonBundles(padCtx, field, geom, palette, complexityNorm, flowNorm, cleanSeed, slicer, buffers);
       if (!okRibbons) return false;
 
-      const okStrands = await drawFluidHighlightStrands(padCtx, field, palette, complexityNorm, flowNorm, cleanSeed, slicer, buffers);
+      const okStrands = await drawFluidHighlightStrands(padCtx, field, geom, palette, complexityNorm, flowNorm, cleanSeed, slicer, buffers);
       if (!okStrands) return false;
 
-      const offscreen = document.createElement('canvas');
-      offscreen.width = FLUID_WIDTH;
-      offscreen.height = FLUID_HEIGHT;
+      offscreen.width = width;
+      offscreen.height = height;
       const outCtx = offscreen.getContext('2d');
       if (!outCtx) throw new Error('Unable to acquire 2D rendering context for output canvas.');
 
-      const okWarp = await applyFluidMarblingWarp(padCanvas, outCtx, distortionNorm, cleanSeed, slicer);
+      const okWarp = await applyFluidMarblingWarp(padCanvas, outCtx, geom, distortionNorm, cleanSeed, slicer);
+      padCanvas.width = 0;
+      padCanvas.height = 0;
       if (!okWarp) return false;
 
       if (!(await slicer.maybeYield())) return false;
-      applyFluidAtmosphere(outCtx, field, palette, cleanSeed);
+      applyFluidAtmosphere(outCtx, field, geom, palette, cleanSeed);
 
       if (slicer.isAborted()) return false;
-      commitCanvas(canvas, offscreen, FLUID_WIDTH, FLUID_HEIGHT);
+      commitCanvas(canvas, offscreen, width, height);
       return true;
     } finally {
+      padCanvas.width = 0;
+      padCanvas.height = 0;
+      offscreen.width = 0;
+      offscreen.height = 0;
       slicer.dispose();
     }
   }
@@ -1911,17 +2026,40 @@
   // IMAGE ABSTRACTION ENGINE (renderImage)
   // =========================================================================
 
-  function prepareOpaqueImageBuffer(image, width, height) {
+  async function prepareOpaqueImageBuffer(image, width, height, naturalWidth, naturalHeight, useCoverCrop, slicer) {
     const tempCanvas = document.createElement('canvas');
     tempCanvas.width = width;
     tempCanvas.height = height;
-    const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
-    if (!tempCtx) throw new Error('Unable to acquire 2D context for image sampling.');
-    tempCtx.imageSmoothingEnabled = true;
-    tempCtx.imageSmoothingQuality = 'high';
-    tempCtx.drawImage(image, 0, 0, width, height);
+    let raw;
+    try {
+      const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+      if (!tempCtx) throw new Error('Unable to acquire 2D context for image sampling.');
+      tempCtx.imageSmoothingEnabled = true;
+      tempCtx.imageSmoothingQuality = 'high';
+      if (useCoverCrop) {
+        const srcAspect = naturalWidth / naturalHeight;
+        const dstAspect = width / height;
+        let sx = 0;
+        let sy = 0;
+        let sw = naturalWidth;
+        let sh = naturalHeight;
+        if (srcAspect > dstAspect) {
+          sw = naturalHeight * dstAspect;
+          sx = (naturalWidth - sw) * 0.5;
+        } else if (srcAspect < dstAspect) {
+          sh = naturalWidth / dstAspect;
+          sy = (naturalHeight - sh) * 0.5;
+        }
+        tempCtx.drawImage(image, sx, sy, sw, sh, 0, 0, width, height);
+      } else {
+        tempCtx.drawImage(image, 0, 0, width, height);
+      }
+      raw = tempCtx.getImageData(0, 0, width, height).data;
+    } finally {
+      tempCanvas.width = 0;
+      tempCanvas.height = 0;
+    }
 
-    const raw = tempCtx.getImageData(0, 0, width, height).data;
     const pixelCount = width * height;
     const rgb = new Float32Array(pixelCount * 3);
 
@@ -1932,6 +2070,7 @@
     let hasTransparency = false;
 
     for (let i = 0; i < pixelCount; i += 1) {
+      if ((i & 65535) === 0 && !(await slicer.maybeYield())) return null;
       const idx = i * 4;
       const alpha = raw[idx + 3];
       if (alpha < 255) hasTransparency = true;
@@ -1946,6 +2085,7 @@
 
     if (!hasTransparency) {
       for (let i = 0; i < pixelCount; i += 1) {
+        if ((i & 65535) === 0 && !(await slicer.maybeYield())) return null;
         const src = i * 4;
         const dst = i * 3;
         rgb[dst] = raw[src];
@@ -1970,6 +2110,7 @@
     }
 
     for (let i = 0; i < pixelCount; i += 1) {
+      if ((i & 65535) === 0 && !(await slicer.maybeYield())) return null;
       const src = i * 4;
       const dst = i * 3;
       const alpha = raw[src + 3] / 255;
@@ -2427,21 +2568,48 @@
     return true;
   }
 
-  async function buildHybridFlowGrid(rgbBuf, width, height, noiseField, distortionNorm, flowNorm, detailNorm, slicer) {
+  async function buildHybridFlowGrid(rgbBuf, width, height, noiseField, distortionNorm, flowNorm, detailNorm, resScale, slicer) {
     const { fw, fh, noiseFlowX, noiseFlowY } = noiseField;
     const cellCount = fw * fh;
     const luma = new Float32Array(cellCount);
     const maxX = width - 1;
     const maxY = height - 1;
 
-    for (let gy = 0; gy < fh; gy += 1) {
-      const sy = Math.round((gy / (fh - 1)) * maxY);
-      const srcRow = sy * width;
-      const dstRow = gy * fw;
-      for (let gx = 0; gx < fw; gx += 1) {
-        const sx = Math.round((gx / (fw - 1)) * maxX);
-        const idx = (srcRow + sx) * 3;
-        luma[dstRow + gx] = (0.2126 * rgbBuf[idx] + 0.7152 * rgbBuf[idx + 1] + 0.0722 * rgbBuf[idx + 2]) / 255;
+    if (resScale > 1) {
+      // Box-average each field cell footprint at high resolution so thin edges do not alias.
+      const stepX = width / fw;
+      const stepY = height / fh;
+      for (let gy = 0; gy < fh; gy += 1) {
+        if ((gy & 15) === 0 && !(await slicer.maybeYield())) return null;
+        const y0 = Math.floor(gy * stepY);
+        const y1 = Math.min(height, Math.max(y0 + 1, Math.floor((gy + 1) * stepY)));
+        const dstRow = gy * fw;
+        for (let gx = 0; gx < fw; gx += 1) {
+          const x0 = Math.floor(gx * stepX);
+          const x1 = Math.min(width, Math.max(x0 + 1, Math.floor((gx + 1) * stepX)));
+          let sum = 0;
+          let count = 0;
+          for (let py = y0; py < y1; py += 1) {
+            const rowBase = py * width;
+            for (let px = x0; px < x1; px += 1) {
+              const idx = (rowBase + px) * 3;
+              sum += 0.2126 * rgbBuf[idx] + 0.7152 * rgbBuf[idx + 1] + 0.0722 * rgbBuf[idx + 2];
+              count += 1;
+            }
+          }
+          luma[dstRow + gx] = sum / (count * 255);
+        }
+      }
+    } else {
+      for (let gy = 0; gy < fh; gy += 1) {
+        const sy = Math.round((gy / (fh - 1)) * maxY);
+        const srcRow = sy * width;
+        const dstRow = gy * fw;
+        for (let gx = 0; gx < fw; gx += 1) {
+          const sx = Math.round((gx / (fw - 1)) * maxX);
+          const idx = (srcRow + sx) * 3;
+          luma[dstRow + gx] = (0.2126 * rgbBuf[idx] + 0.7152 * rgbBuf[idx + 1] + 0.0722 * rgbBuf[idx + 2]) / 255;
+        }
       }
     }
 
@@ -2528,6 +2696,7 @@
     const maxFy = fh - 1;
     const scaleX = maxFx / Math.max(1, maxX);
     const scaleY = maxFy / Math.max(1, maxY);
+    const yieldMask = width > 1600 ? 3 : 7;
 
     // Raised-cosine kernel widens smoothly at higher flow so distant colors pull visibly along streams.
     const kernel = new Float32Array(halfSteps + 1);
@@ -2536,8 +2705,16 @@
     }
 
     for (let y = 0; y < height; y += 1) {
-      if ((y & 7) === 0 && !(await slicer.maybeYield())) return false;
+      if ((y & yieldMask) === 0 && !(await slicer.maybeYield())) return false;
       const rowOffset = y * width * 3;
+      const cfy = clamp(y * scaleY, 0, maxFy);
+      const cfy0 = cfy | 0;
+      const cfy1 = cfy0 < maxFy ? cfy0 + 1 : maxFy;
+      const cfty = cfy - cfy0;
+      const oneMinusCfty = 1 - cfty;
+      const cfRow0 = cfy0 * fw;
+      const cfRow1 = cfy1 * fw;
+
       for (let x = 0; x < width; x += 1) {
         const centerIdx = rowOffset + x * 3;
         let accR = srcBuf[centerIdx];
@@ -2545,50 +2722,77 @@
         let accB = srcBuf[centerIdx + 2];
         let weightSum = 1;
 
+        const cfx = clamp(x * scaleX, 0, maxFx);
+        const cfx0 = cfx | 0;
+        const cfx1 = cfx0 < maxFx ? cfx0 + 1 : maxFx;
+        const cftx = cfx - cfx0;
+        const cfw00 = (1 - cftx) * oneMinusCfty;
+        const cfw10 = cftx * oneMinusCfty;
+        const cfw01 = (1 - cftx) * cfty;
+        const cfw11 = cftx * cfty;
+        const cfi00 = (cfRow0 + cfx0) * 2;
+        const cfi10 = (cfRow0 + cfx1) * 2;
+        const cfi01 = (cfRow1 + cfx0) * 2;
+        const cfi11 = (cfRow1 + cfx1) * 2;
+
+        let vx0 = flow[cfi00] * cfw00 + flow[cfi10] * cfw10 + flow[cfi01] * cfw01 + flow[cfi11] * cfw11;
+        let vy0 = flow[cfi00 + 1] * cfw00 + flow[cfi10 + 1] * cfw10 + flow[cfi01 + 1] * cfw01 + flow[cfi11 + 1] * cfw11;
+        const vLen0 = Math.sqrt(vx0 * vx0 + vy0 * vy0);
+        if (vLen0 > 1e-4) {
+          vx0 /= vLen0;
+          vy0 /= vLen0;
+        } else {
+          vx0 = 1;
+          vy0 = 0;
+        }
+
         for (let dir = -1; dir <= 1; dir += 2) {
           let cx = x;
           let cy = y;
+          let mx = x;
+          let my = y;
           let pvx = 0;
           let pvy = 0;
 
           for (let step = 1; step <= halfSteps; step += 1) {
-            const mfx = clamp(mirrorCoord(cx, maxX) * scaleX, 0, maxFx);
-            const mfy = clamp(mirrorCoord(cy, maxY) * scaleY, 0, maxFy);
-            const fx0 = Math.floor(mfx);
-            const fy0 = Math.floor(mfy);
-            const fx1 = fx0 < maxFx ? fx0 + 1 : maxFx;
-            const fy1 = fy0 < maxFy ? fy0 + 1 : maxFy;
-            const ftx = mfx - fx0;
-            const fty = mfy - fy0;
-            const fw00 = (1 - ftx) * (1 - fty);
-            const fw10 = ftx * (1 - fty);
-            const fw01 = (1 - ftx) * fty;
-            const fw11 = ftx * fty;
-            const fi00 = (fy0 * fw + fx0) * 2;
-            const fi10 = (fy0 * fw + fx1) * 2;
-            const fi01 = (fy1 * fw + fx0) * 2;
-            const fi11 = (fy1 * fw + fx1) * 2;
-
-            let vx = flow[fi00] * fw00 + flow[fi10] * fw10 + flow[fi01] * fw01 + flow[fi11] * fw11;
-            let vy = flow[fi00 + 1] * fw00 + flow[fi10 + 1] * fw10 + flow[fi01 + 1] * fw01 + flow[fi11 + 1] * fw11;
-            const vLen = Math.sqrt(vx * vx + vy * vy);
-            if (vLen > 1e-4) {
-              vx /= vLen;
-              vy /= vLen;
-            } else if (step > 1) {
-              vx = pvx;
-              vy = pvy;
-            } else {
-              vx = 1;
-              vy = 0;
-            }
-
+            let vx;
+            let vy;
             if (step === 1) {
-              vx *= dir;
-              vy *= dir;
-            } else if (vx * pvx + vy * pvy < 0) {
-              vx = -vx;
-              vy = -vy;
+              vx = vx0 * dir;
+              vy = vy0 * dir;
+            } else {
+              const mfx = clamp(mx * scaleX, 0, maxFx);
+              const mfy = clamp(my * scaleY, 0, maxFy);
+              const fx0 = mfx | 0;
+              const fy0 = mfy | 0;
+              const fx1 = fx0 < maxFx ? fx0 + 1 : maxFx;
+              const fy1 = fy0 < maxFy ? fy0 + 1 : maxFy;
+              const ftx = mfx - fx0;
+              const fty = mfy - fy0;
+              const fw00 = (1 - ftx) * (1 - fty);
+              const fw10 = ftx * (1 - fty);
+              const fw01 = (1 - ftx) * fty;
+              const fw11 = ftx * fty;
+              const fi00 = (fy0 * fw + fx0) * 2;
+              const fi10 = (fy0 * fw + fx1) * 2;
+              const fi01 = (fy1 * fw + fx0) * 2;
+              const fi11 = (fy1 * fw + fx1) * 2;
+
+              vx = flow[fi00] * fw00 + flow[fi10] * fw10 + flow[fi01] * fw01 + flow[fi11] * fw11;
+              vy = flow[fi00 + 1] * fw00 + flow[fi10 + 1] * fw10 + flow[fi01 + 1] * fw01 + flow[fi11 + 1] * fw11;
+              const vLen = Math.sqrt(vx * vx + vy * vy);
+              if (vLen > 1e-4) {
+                vx /= vLen;
+                vy /= vLen;
+              } else {
+                vx = pvx;
+                vy = pvy;
+              }
+
+              if (vx * pvx + vy * pvy < 0) {
+                vx = -vx;
+                vy = -vy;
+              }
             }
             pvx = vx;
             pvy = vy;
@@ -2596,10 +2800,10 @@
             cx += vx * stepPx;
             cy += vy * stepPx;
 
-            const mx = clamp(mirrorCoord(cx, maxX), 0, maxX);
-            const my = clamp(mirrorCoord(cy, maxY), 0, maxY);
-            const sx0 = Math.floor(mx);
-            const sy0 = Math.floor(my);
+            mx = cx >= 0 && cx <= maxX ? cx : clamp(mirrorCoord(cx, maxX), 0, maxX);
+            my = cy >= 0 && cy <= maxY ? cy : clamp(mirrorCoord(cy, maxY), 0, maxY);
+            const sx0 = mx | 0;
+            const sy0 = my | 0;
             const sx1 = sx0 < maxX ? sx0 + 1 : maxX;
             const sy1 = sy0 < maxY ? sy0 + 1 : maxY;
             const tx = mx - sx0;
@@ -2608,10 +2812,12 @@
             const w10 = tx * (1 - ty);
             const w01 = (1 - tx) * ty;
             const w11 = tx * ty;
-            const i00 = (sy0 * width + sx0) * 3;
-            const i10 = (sy0 * width + sx1) * 3;
-            const i01 = (sy1 * width + sx0) * 3;
-            const i11 = (sy1 * width + sx1) * 3;
+            const row0 = sy0 * width;
+            const row1 = sy1 * width;
+            const i00 = (row0 + sx0) * 3;
+            const i10 = (row0 + sx1) * 3;
+            const i01 = (row1 + sx0) * 3;
+            const i11 = (row1 + sx1) * 3;
 
             const kWeight = kernel[step];
             accR += (srcBuf[i00] * w00 + srcBuf[i10] * w10 + srcBuf[i01] * w01 + srcBuf[i11] * w11) * kWeight;
@@ -2631,7 +2837,7 @@
     return true;
   }
 
-  async function drawPainterlyStrokes(ctx, rgbBuf, width, height, hybridField, distortionNorm, flowNorm, smoothnessNorm, detailNorm, seed, slicer) {
+  async function drawPainterlyStrokes(ctx, rgbBuf, width, height, hybridField, distortionNorm, flowNorm, smoothnessNorm, detailNorm, seed, resScale, slicer) {
     const crispness = 1 - smoothnessNorm;
     if (crispness < 0.03 || Math.min(width, height) < 6) return true;
 
@@ -2641,7 +2847,9 @@
 
     const longSide = Math.max(width, height);
     const shortSide = Math.min(width, height);
-    const areaScale = Math.sqrt((width * height) / (1400 * 933));
+    const effW = width / resScale;
+    const effH = height / resScale;
+    const areaScale = Math.sqrt((effW * effH) / (1400 * 933));
     const baseCount = Math.round((460 + 1640 * Math.pow(detailNorm, 1.15)) * clamp(areaScale, 0.14, 1.15));
     const strokeCount = Math.max(18, baseCount);
 
@@ -2653,8 +2861,11 @@
     const scaleX = maxFx / Math.max(1, maxX);
     const scaleY = maxFy / Math.max(1, maxY);
 
-    const maxHalfWidthCap = Math.max(1.2, shortSide * 0.28);
+    const maxHalfWidthCap = Math.max(1.2 * resScale, shortSide * 0.28);
     const baseHalfWidth = Math.min(maxHalfWidthCap, longSide * lerp(0.0135, 0.0042, detailNorm));
+    const minHalfWidth = 1.1 * resScale;
+    const minStepPx = 1.4 * resScale;
+    const minBristleHalfWidth = 2.4 * resScale;
     const edgeStopThreshold = lerp(96, 36, detailNorm) * (1 + 0.35 * distortionNorm) * (1 + 1.5 * Math.pow(flowNorm, 1.3));
     const baseAlpha = 0.22 + 0.66 * Math.pow(crispness, 0.85);
 
@@ -2725,12 +2936,12 @@
       // Tighten stroke width along strong edges so focal features stay crisp and recognizable.
       const passScale = i < strokeCount * 0.45 ? 1.2 : 0.76;
       const edgeScale = 1 - localEdge * 0.40 * (0.4 + 0.6 * detailNorm);
-      const halfWidth = Math.max(1.1, baseHalfWidth * passScale * edgeScale * (0.68 + 0.58 * widthRoll));
+      const halfWidth = Math.max(minHalfWidth, baseHalfWidth * passScale * edgeScale * (0.68 + 0.58 * widthRoll));
 
       // Compact brush marks at flow = 0 (~2.1:1), medium at 50 (~5.5:1), long sweeping streaks at 100 (~11.5:1).
       const targetHalfLen = halfWidth * lerp(2.1, 11.5, Math.pow(flowNorm, 1.12)) * (0.78 + 0.44 * lengthRoll);
       const halfSteps = clamp(Math.round(lerp(4, 14, flowNorm)), 4, 14);
-      const stepPx = Math.max(1.4, targetHalfLen / halfSteps);
+      const stepPx = Math.max(minStepPx, targetHalfLen / halfSteps);
 
       let cx = startX;
       let cy = startY;
@@ -2818,7 +3029,7 @@
       buildAndFillRibbonPath(ctx, spineX, spineY, count, halfWidth, taperExp, 0.08, phaseRoll, 0, 0, 0, buffers);
 
       // Subtle dry-brush bristle streak along the stroke axis adds painterly texture without glossy droplet glare.
-      if (crispness > 0.3 && halfWidth >= 2.4) {
+      if (crispness > 0.3 && halfWidth >= minBristleHalfWidth) {
         const bristleDelta = (toneRoll >= 0 ? 11 : -11) * crispness;
         const bR = clamp(Math.round(strokeR + bristleDelta), 0, 255);
         const bG = clamp(Math.round(strokeG + bristleDelta), 0, 255);
@@ -2840,10 +3051,20 @@
       smoothness = 50,
       detail = 50,
       seed = 42,
-      signal
+      signal,
+      width: optWidth,
+      height: optHeight
     } = options;
 
     validateTargetCanvas(canvas);
+
+    const hasCustomSize = optWidth !== undefined || optHeight !== undefined;
+    if (hasCustomSize) {
+      if (!Number.isInteger(optWidth) || !Number.isInteger(optHeight) || optWidth <= 0 || optHeight <= 0) {
+        throw new RangeError('AbstractEngine.renderImage requires positive integer width and height.');
+      }
+    }
+
     if (signal && signal.aborted) return false;
 
     const naturalWidth = image ? (image.naturalWidth || image.width || 0) : 0;
@@ -2858,36 +3079,45 @@
     const detailNorm = clampSlider(detail, 50) / 100;
     const cleanSeed = normalizeSeed(seed, 42);
 
-    const { width, height } = computeImageOutputSize(naturalWidth, naturalHeight);
+    const { width, height } = hasCustomSize
+      ? { width: optWidth, height: optHeight }
+      : computeImageOutputSize(naturalWidth, naturalHeight);
     const longSide = Math.max(width, height);
+    const resScale = hasCustomSize && longSide > IMAGE_MAX_LONG_SIDE
+      ? longSide / IMAGE_MAX_LONG_SIDE
+      : 1;
     const slicer = createTimeSlicer(signal);
+    const offscreen = document.createElement('canvas');
 
     try {
-      const workBuf = prepareOpaqueImageBuffer(image, width, height);
+      let activeBuf = await prepareOpaqueImageBuffer(
+        image, width, height, naturalWidth, naturalHeight, hasCustomSize, slicer
+      );
+      if (!activeBuf) return false;
       if (!(await slicer.maybeYield())) return false;
 
       let spareBuf = new Float32Array(width * height * 3);
 
       // At low detail, build a lightly blurred edge guide so fine texture merges into large simplified masses.
+      const maxGuideRadius = Math.round(8 * resScale);
       const guideRadius = detailNorm < 0.85
-        ? clamp(Math.round(longSide * 0.005 * Math.pow(1 - detailNorm, 1.4)), 0, 8)
+        ? clamp(Math.round(longSide * 0.005 * Math.pow(1 - detailNorm, 1.4)), 0, maxGuideRadius)
         : 0;
       let guideBuf = null;
       if (guideRadius >= 1 && Math.min(width, height) >= 4) {
-        const okGuide = await boxBlurRgbGuide(workBuf, spareBuf, width, height, guideRadius, slicer);
+        const okGuide = await boxBlurRgbGuide(activeBuf, spareBuf, width, height, guideRadius, slicer);
         if (!okGuide) return false;
         guideBuf = spareBuf;
       }
 
-      const sigmaS = Math.max(1.5, longSide * lerp(0.056, 0.0045, detailNorm) * (0.84 + 0.46 * smoothnessNorm));
+      const sigmaS = Math.max(1.5 * resScale, longSide * lerp(0.056, 0.0045, detailNorm) * (0.84 + 0.46 * smoothnessNorm));
       const sigmaR = lerp(142, 22, Math.pow(detailNorm, 0.72)) * (0.82 + 0.44 * smoothnessNorm);
-      const okFilter = await applyDomainTransformFilter(workBuf, guideBuf, width, height, sigmaS, sigmaR, 3, slicer);
+      const okFilter = await applyDomainTransformFilter(activeBuf, guideBuf, width, height, sigmaS, sigmaR, 3, slicer);
+      guideBuf = null;
       if (!okFilter) return false;
 
-      const noiseField = await buildImageNoiseField(width, height, distortionNorm, detailNorm, cleanSeed, slicer);
+      let noiseField = await buildImageNoiseField(width, height, distortionNorm, detailNorm, cleanSeed, slicer);
       if (!noiseField) return false;
-
-      let activeBuf = workBuf;
 
       if (noiseField.hasDisplacement) {
         const okDisp = await applyImageDisplacement(activeBuf, spareBuf, width, height, noiseField, slicer);
@@ -2897,14 +3127,23 @@
         spareBuf = swap;
       }
 
-      const hybridField = await buildHybridFlowGrid(activeBuf, width, height, noiseField, distortionNorm, flowNorm, detailNorm, slicer);
+      let hybridField = await buildHybridFlowGrid(
+        activeBuf, width, height, noiseField, distortionNorm, flowNorm, detailNorm, resScale, slicer
+      );
+      noiseField = null;
       if (!hybridField) return false;
 
       // Cascaded 1-to-2-pass LIC ramps smoothly from none (0) through medium (50) to long sweeping streaks (100).
       if (flowNorm > 0.005) {
         const scaleFactor = Math.max(0.45, Math.max(24, longSide) / 1400);
         const pass1Radius = lerp(0.8, 13.5, Math.min(1, flowNorm / 0.42)) * scaleFactor;
-        const pass1HalfSteps = clamp(Math.ceil(pass1Radius / 2.25), 2, 6);
+        // The detail to be smeared grows with the output, so a few extra steps are enough to avoid ghosting.
+        const licStepScale = 1 + (resScale - 1) * 0.25;
+        const pass1HalfSteps = clamp(
+          Math.ceil((pass1Radius * licStepScale) / (2.25 * resScale)),
+          2,
+          Math.round(6 * licStepScale)
+        );
         const pass1StepPx = pass1Radius / pass1HalfSteps;
         const okLic1 = await applyLicPass(activeBuf, spareBuf, width, height, hybridField, pass1HalfSteps, pass1StepPx, 1.0, slicer);
         if (!okLic1) return false;
@@ -2915,7 +3154,7 @@
         if (flowNorm > 0.22) {
           const upperFlow = (flowNorm - 0.22) / 0.78;
           const pass2Radius = lerp(10.0, 96.0, Math.pow(upperFlow, 1.35)) * scaleFactor;
-          const pass2HalfSteps = clamp(Math.round(lerp(3, 7, upperFlow)), 3, 7);
+          const pass2HalfSteps = Math.round(clamp(Math.round(lerp(3, 7, upperFlow)), 3, 7) * licStepScale);
           const pass2StepPx = pass2Radius / pass2HalfSteps;
           const pass2KernelExp = lerp(0.95, 0.50, upperFlow);
           const okLic2 = await applyLicPass(activeBuf, spareBuf, width, height, hybridField, pass2HalfSteps, pass2StepPx, pass2KernelExp, slicer);
@@ -2925,6 +3164,7 @@
             const totalFloats = width * height * 3;
             const invBlend = 1 - pass2Blend;
             for (let i = 0; i < totalFloats; i += 1) {
+              if ((i & 262143) === 0 && !(await slicer.maybeYield())) return false;
               spareBuf[i] = activeBuf[i] * invBlend + spareBuf[i] * pass2Blend;
             }
           }
@@ -2934,10 +3174,13 @@
         }
       }
 
+      // Release the second full-resolution float buffer before polish and canvas output.
+      spareBuf = null;
+
       // Smoothly ramp an extra silky polish pass above smoothness 55 with zero step discontinuity.
       if (smoothnessNorm > 0.55) {
         const polishAmount = (smoothnessNorm - 0.55) / 0.45;
-        const polishSigmaS = lerp(0.15, Math.max(2.0, longSide * 0.012), polishAmount);
+        const polishSigmaS = lerp(0.15 * resScale, Math.max(2.0 * resScale, longSide * 0.012), polishAmount);
         const okPolish = await applyDomainTransformFilter(
           activeBuf,
           null,
@@ -2951,41 +3194,49 @@
         if (!okPolish) return false;
       }
 
-      const offscreen = document.createElement('canvas');
       offscreen.width = width;
       offscreen.height = height;
       const ctx = offscreen.getContext('2d');
       if (!ctx) throw new Error('Unable to acquire 2D rendering context for offscreen canvas.');
 
-      const imageData = ctx.createImageData(width, height);
+      let imageData = ctx.createImageData(width, height);
       const outPixels = imageData.data;
-      const pixelCount = width * height;
-      for (let i = 0; i < pixelCount; i += 1) {
-        const src = i * 3;
-        const dst = i * 4;
-        outPixels[dst] = clamp(Math.round(activeBuf[src]), 0, 255);
-        outPixels[dst + 1] = clamp(Math.round(activeBuf[src + 1]), 0, 255);
-        outPixels[dst + 2] = clamp(Math.round(activeBuf[src + 2]), 0, 255);
-        outPixels[dst + 3] = 255;
+      for (let y = 0; y < height; y += 1) {
+        if ((y & 63) === 0 && !(await slicer.maybeYield())) return false;
+        const rowPx = y * width;
+        for (let x = 0; x < width; x += 1) {
+          const i = rowPx + x;
+          const src = i * 3;
+          const dst = i * 4;
+          outPixels[dst] = clamp(Math.round(activeBuf[src]), 0, 255);
+          outPixels[dst + 1] = clamp(Math.round(activeBuf[src + 1]), 0, 255);
+          outPixels[dst + 2] = clamp(Math.round(activeBuf[src + 2]), 0, 255);
+          outPixels[dst + 3] = 255;
+        }
       }
       ctx.putImageData(imageData, 0, 0);
+      imageData = null;
 
       const okStrokes = await drawPainterlyStrokes(
         ctx, activeBuf, width, height, hybridField,
-        distortionNorm, flowNorm, smoothnessNorm, detailNorm, cleanSeed, slicer
+        distortionNorm, flowNorm, smoothnessNorm, detailNorm, cleanSeed, resScale, slicer
       );
+      activeBuf = null;
+      hybridField = null;
       if (!okStrokes) return false;
 
       if (slicer.isAborted()) return false;
       commitCanvas(canvas, offscreen, width, height);
       return true;
     } finally {
+      offscreen.width = 0;
+      offscreen.height = 0;
       slicer.dispose();
     }
   }
 
   const styleRegistry = new Map([
-    ['fluid', { id: 'fluid', label: 'Fluid', draw: null }]
+    ['fluid', { id: 'fluid', label: 'Fluid', background: false, draw: null }]
   ]);
 
   function registerStyle(id, definition) {
@@ -3006,11 +3257,16 @@
     if (typeof definition.draw !== 'function') {
       throw new TypeError('AbstractEngine.registerStyle requires a draw function.');
     }
-    styleRegistry.set(cleanId, { id: cleanId, label: cleanLabel, draw: definition.draw });
+    styleRegistry.set(cleanId, {
+      id: cleanId,
+      label: cleanLabel,
+      background: Boolean(definition.background),
+      draw: definition.draw
+    });
   }
 
   function listStyles() {
-    return Array.from(styleRegistry.values(), ({ id, label }) => ({ id, label }));
+    return Array.from(styleRegistry.values(), ({ id, label, background }) => ({ id, label, background }));
   }
 
   async function renderPalette(options = {}) {
@@ -3018,13 +3274,14 @@
       canvas,
       style = 'fluid',
       colors,
+      background,
       complexity = 50,
       distortion = 50,
       flow = 50,
       seed = 42,
       signal,
-      width = FLUID_WIDTH,
-      height = FLUID_HEIGHT
+      width = FLUID_REF_WIDTH,
+      height = FLUID_REF_HEIGHT
     } = options;
 
     validateTargetCanvas(canvas);
@@ -3039,9 +3296,6 @@
     }
 
     if (style === 'fluid') {
-      if (width !== FLUID_WIDTH || height !== FLUID_HEIGHT) {
-        throw new RangeError(`AbstractEngine style 'fluid' only supports ${FLUID_WIDTH}x${FLUID_HEIGHT}.`);
-      }
       return renderFluid({
         canvas,
         colors,
@@ -3049,19 +3303,36 @@
         distortion,
         flow,
         seed,
-        signal
+        signal,
+        width,
+        height
       });
     }
 
     if (signal && signal.aborted) return false;
 
-    const cleanColors = normalizePalette(colors);
+    let orderedColors = colors;
+    if (
+      styleEntry.background
+      && Array.isArray(colors)
+      && Number.isInteger(background)
+      && background > 0
+      && background < colors.length
+    ) {
+      orderedColors = [
+        colors[background],
+        ...colors.slice(0, background),
+        ...colors.slice(background + 1)
+      ];
+    }
+
+    const cleanColors = normalizePalette(orderedColors);
     const complexityNorm = clampSlider(complexity, 50) / 100;
     const distortionNorm = clampSlider(distortion, 50) / 100;
     const flowNorm = clampSlider(flow, 50) / 100;
     const cleanSeed = normalizeSeed(seed, 42);
 
-    const scale = Math.sqrt((width * height) / (FLUID_WIDTH * FLUID_HEIGHT));
+    const scale = Math.sqrt((width * height) / FLUID_REF_AREA);
     const vw = width / scale;
     const vh = height / scale;
 

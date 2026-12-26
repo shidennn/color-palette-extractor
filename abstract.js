@@ -1,5 +1,53 @@
 const ABSTRACT_DEBOUNCE_MS = 250;
 const ABSTRACT_MAX_SEED = 999999;
+const ABSTRACT_PALETTE_PREVIEW_AREA = 1600000;
+const ABSTRACT_IMAGE_PREVIEW_LONG_SIDE = 1400;
+const ABSTRACT_EXPORT_ERROR_MESSAGE = 'Could not export at this size. Try a smaller size.';
+const ABSTRACT_EXPORT_CROP_HINT = 'The photo is cropped to fit from the centre.';
+
+const ABSTRACT_WALLPAPER_GROUPS = [
+  {
+    label: 'Desktop wallpaper',
+    options: [
+      { id: 'desktop-fhd', label: 'Full HD · 1920 × 1080', width: 1920, height: 1080, isWallpaper: true },
+      { id: 'desktop-qhd', label: 'QHD · 2560 × 1440', width: 2560, height: 1440, isWallpaper: true },
+      { id: 'desktop-uw', label: 'Ultrawide · 3440 × 1440', width: 3440, height: 1440, isWallpaper: true },
+      { id: 'desktop-4k', label: '4K · 3840 × 2160', width: 3840, height: 2160, isWallpaper: true }
+    ]
+  },
+  {
+    label: 'Phone wallpaper',
+    options: [
+      { id: 'phone-fhd-plus', label: 'Full HD+ · 1080 × 2400', width: 1080, height: 2400, isWallpaper: true },
+      { id: 'phone-qhd-plus', label: 'QHD+ · 1440 × 3120', width: 1440, height: 3120, isWallpaper: true }
+    ]
+  }
+];
+
+const ABSTRACT_EXPORT_GROUPS = {
+  palette: [
+    {
+      label: 'Artwork',
+      options: [
+        { id: 'palette-preview', label: 'Preview · 1600 × 1000', width: 1600, height: 1000, isPreview: true },
+        { id: 'palette-large', label: 'Large · 3200 × 2000', width: 3200, height: 2000 },
+        { id: 'palette-xlarge', label: 'Extra large · 3840 × 2400', width: 3840, height: 2400 }
+      ]
+    },
+    ...ABSTRACT_WALLPAPER_GROUPS
+  ],
+  image: [
+    {
+      label: 'Photo ratio',
+      options: [
+        { id: 'image-preview', label: 'Preview size', isPreview: true, isPhotoRatio: true },
+        { id: 'image-2k', label: '2K · 2560 px long side', longSide: 2560, isPhotoRatio: true },
+        { id: 'image-4k', label: '4K · 3840 px long side', longSide: 3840, isPhotoRatio: true }
+      ]
+    },
+    ...ABSTRACT_WALLPAPER_GROUPS
+  ]
+};
 
 function createRandomSeed(previousSeed = null) {
   let nextSeed = Math.floor(Math.random() * (ABSTRACT_MAX_SEED + 1));
@@ -22,6 +70,7 @@ const abstractState = {
   imageRefId: 0,
   palette: {
     style: 'fluid',
+    background: null,
     complexity: 50,
     distortion: 45,
     flow: 60,
@@ -34,8 +83,10 @@ const abstractState = {
     renderedSeed: null,
     renderedStyle: null,
     renderedKey: null,
+    renderedParams: null,
     inFlightKey: null,
     lastDataKey: '',
+    exportSize: 'palette-preview',
     renderToken: 0,
     abortController: null,
     debounceTimer: null
@@ -53,12 +104,25 @@ const abstractState = {
     error: '',
     renderedSeed: null,
     renderedKey: null,
+    renderedParams: null,
     inFlightKey: null,
+    exportSize: 'image-preview',
     renderToken: 0,
     abortController: null,
     debounceTimer: null
+  },
+  export: {
+    active: false,
+    mode: null,
+    token: 0,
+    abortController: null,
+    label: '',
+    error: ''
   }
 };
+
+let renderedExportSelectMode = null;
+let renderedBackgroundPaletteKey = null;
 
 const abstractElements = {
   palettePage: document.querySelector('#palettePage'),
@@ -79,6 +143,9 @@ const abstractElements = {
   paletteStrip: document.querySelector('#abstractPaletteStrip'),
   styleGroup: document.querySelector('#abstractStyleGroup'),
   styleButtons: [],
+  backgroundGroup: document.querySelector('#abstractBackgroundGroup'),
+  backgroundOptions: document.querySelector('#abstractBackgroundOptions'),
+  backgroundButtons: [],
   imageThumb: document.querySelector('#abstractImageThumb'),
   imageName: document.querySelector('#abstractImageName'),
   complexity: document.querySelector('#abstractComplexity'),
@@ -100,8 +167,119 @@ const abstractElements = {
   randomSeedButtons: [...document.querySelectorAll('[data-random-seed]')],
   generateButton: document.querySelector('#abstractGenerateButton'),
   regenerateButton: document.querySelector('#abstractRegenerateButton'),
+  exportSize: document.querySelector('#abstractExportSize'),
+  exportHint: document.querySelector('#abstractExportHint'),
   downloadButton: document.querySelector('#abstractDownloadButton')
 };
+
+function scaleToLongSide(sourceWidth, sourceHeight, longSide) {
+  const maxSide = Math.max(sourceWidth, sourceHeight);
+  if (!Number.isFinite(maxSide) || maxSide <= 0) return null;
+  const scale = longSide / maxSide;
+  return {
+    width: Math.max(2, Math.round(sourceWidth * scale)),
+    height: Math.max(2, Math.round(sourceHeight * scale))
+  };
+}
+
+function greatestCommonDivisor(a, b) {
+  return b === 0 ? a : greatestCommonDivisor(b, a % b);
+}
+
+function getExportOptionsForMode(mode) {
+  return ABSTRACT_EXPORT_GROUPS[mode].flatMap(group => group.options);
+}
+
+function getSelectedExportOption(mode) {
+  const options = getExportOptionsForMode(mode);
+  const selectedId = abstractState[mode].exportSize;
+  return options.find(option => option.id === selectedId) || options[0];
+}
+
+function getModeExportSize(mode) {
+  const option = getSelectedExportOption(mode);
+  if (option.isPhotoRatio) {
+    if (option.isPreview || !hasModeData('image')) return null;
+    return scaleToLongSide(state.image.naturalWidth, state.image.naturalHeight, option.longSide);
+  }
+  return { width: option.width, height: option.height };
+}
+
+function getModePreviewSize(mode) {
+  const option = getSelectedExportOption(mode);
+  if (mode === 'image') {
+    if (option.isPreview) return null;
+    if (option.isPhotoRatio) {
+      if (!hasModeData('image')) return null;
+      return scaleToLongSide(state.image.naturalWidth, state.image.naturalHeight, ABSTRACT_IMAGE_PREVIEW_LONG_SIDE);
+    }
+    return scaleToLongSide(option.width, option.height, ABSTRACT_IMAGE_PREVIEW_LONG_SIDE);
+  }
+  // An exact integer ratio keeps the composition identical between preview and export.
+  const divisor = greatestCommonDivisor(option.width, option.height);
+  const ratioWidth = option.width / divisor;
+  const ratioHeight = option.height / divisor;
+  const multiple = Math.round(Math.sqrt(ABSTRACT_PALETTE_PREVIEW_AREA / (ratioWidth * ratioHeight)));
+  return { width: ratioWidth * multiple, height: ratioHeight * multiple };
+}
+
+function formatDimensions(width, height) {
+  return `${width} × ${height}`;
+}
+
+function populateExportSizeOptions(mode) {
+  const select = abstractElements.exportSize;
+  if (!select) return;
+  if (renderedExportSelectMode !== mode) {
+    select.textContent = '';
+    ABSTRACT_EXPORT_GROUPS[mode].forEach(group => {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = group.label;
+      group.options.forEach(entry => {
+        const option = document.createElement('option');
+        option.value = entry.id;
+        option.textContent = entry.label;
+        optgroup.appendChild(option);
+      });
+      select.appendChild(optgroup);
+    });
+    renderedExportSelectMode = mode;
+  }
+  const selected = getSelectedExportOption(mode);
+  abstractState[mode].exportSize = selected.id;
+  select.value = selected.id;
+}
+
+function updateExportHint() {
+  const hint = abstractElements.exportHint;
+  if (!hint) return;
+  const mode = abstractState.mode;
+  const option = getSelectedExportOption(mode);
+  let text = '';
+  if (mode === 'image') {
+    if (option.isWallpaper) {
+      text = ABSTRACT_EXPORT_CROP_HINT;
+    } else if (option.isPhotoRatio && !option.isPreview) {
+      const exportSize = getModeExportSize('image');
+      if (exportSize) text = `${formatDimensions(exportSize.width, exportSize.height)} px`;
+    }
+  }
+  hint.textContent = text;
+  hint.hidden = text === '';
+}
+
+function cancelActiveExport(clearError = true) {
+  const exportState = abstractState.export;
+  exportState.token += 1;
+  if (exportState.abortController) {
+    exportState.abortController.abort();
+    exportState.abortController = null;
+  }
+  exportState.active = false;
+  exportState.mode = null;
+  exportState.label = '';
+  if (clearError) exportState.error = '';
+}
 
 function getPageFromHash() {
   return window.location.hash === '#abstract' ? 'abstract' : 'palette';
@@ -122,6 +300,17 @@ function hasModeData(mode) {
   return Array.isArray(state.colors) && state.colors.length > 0;
 }
 
+function getEnginePaletteColors() {
+  if (!Array.isArray(state.colors)) return [];
+  return state.colors.slice(0, 12);
+}
+
+function getBackgroundPaletteKey() {
+  const colors = getEnginePaletteColors();
+  if (!colors.length) return '';
+  return colors.map(color => color.hex).join('|');
+}
+
 function getPaletteDataKey() {
   if (!Array.isArray(state.colors) || !state.colors.length) return '';
   return state.colors.map(color => `${color.red},${color.green},${color.blue},${color.hex}`).join('|');
@@ -129,10 +318,15 @@ function getPaletteDataKey() {
 
 function getModeRenderKey(mode) {
   const modeState = abstractState[mode];
+  const previewSize = getModePreviewSize(mode);
+  const sizeKey = previewSize ? `${previewSize.width}x${previewSize.height}` : 'auto';
   if (mode === 'image') {
-    return `${abstractState.imageRefId}::${modeState.distortion}|${modeState.flow}|${modeState.smoothness}|${modeState.detail}|${modeState.seed}`;
+    return `${abstractState.imageRefId}::${modeState.distortion}|${modeState.flow}|${modeState.smoothness}|${modeState.detail}|${modeState.seed}|${sizeKey}`;
   }
-  return `${getPaletteDataKey()}::${modeState.style}|${modeState.complexity}|${modeState.distortion}|${modeState.flow}|${modeState.seed}`;
+  const baseKey = `${getPaletteDataKey()}::${modeState.style}|${modeState.complexity}|${modeState.distortion}|${modeState.flow}|${modeState.seed}|${sizeKey}`;
+  if (!styleSupportsBackground(modeState.style)) return baseKey;
+  const backgroundIndex = getEffectiveBackgroundIndex(modeState.style);
+  return `${baseKey}|bg:${backgroundIndex === null ? 'auto' : backgroundIndex}`;
 }
 
 function clearDebounceTimer(mode) {
@@ -158,6 +352,7 @@ function abortModeRender(mode) {
 function clearModeArtwork(mode) {
   const modeState = abstractState[mode];
   const canvas = getModeCanvas(mode);
+  if (abstractState.export.mode === mode) cancelActiveExport(true);
   abortModeRender(mode);
   modeState.hasArtwork = false;
   modeState.outdated = true;
@@ -165,6 +360,7 @@ function clearModeArtwork(mode) {
   modeState.renderedSeed = null;
   if (mode === 'palette') modeState.renderedStyle = null;
   modeState.renderedKey = null;
+  modeState.renderedParams = null;
   const context = canvas.getContext('2d');
   if (context) context.clearRect(0, 0, canvas.width, canvas.height);
   canvas.width = 0;
@@ -184,6 +380,83 @@ function getStyleLabel(styleId) {
   return match ? match.label : styleId;
 }
 
+function styleSupportsBackground(styleId) {
+  const match = getAvailableStyles().find(entry => entry.id === styleId);
+  return Boolean(match && match.background === true);
+}
+
+function getEffectiveBackgroundIndex(styleId = abstractState.palette.style, colors = getEnginePaletteColors()) {
+  if (!styleSupportsBackground(styleId)) return null;
+  const selectedHex = abstractState.palette.background;
+  if (selectedHex === null) return null;
+  const index = colors.findIndex(color => color.hex === selectedHex);
+  return index >= 0 ? index : null;
+}
+
+function updateBackgroundGroupVisibility() {
+  if (!abstractElements.backgroundGroup) return;
+  abstractElements.backgroundGroup.hidden = !styleSupportsBackground(abstractState.palette.style);
+}
+
+function syncBackgroundSelection() {
+  const colors = getEnginePaletteColors();
+  const selectedHex = abstractState.palette.background;
+  const selectedIndex = selectedHex === null
+    ? -1
+    : colors.findIndex(color => color.hex === selectedHex);
+  const isAuto = selectedIndex === -1;
+
+  abstractElements.backgroundButtons.forEach(button => {
+    const buttonIndex = button.dataset.abstractBackgroundIndex;
+    const isSelected = buttonIndex === 'auto'
+      ? isAuto
+      : Number(buttonIndex) === selectedIndex;
+    button.classList.toggle('selected', isSelected);
+    button.setAttribute('aria-pressed', String(isSelected));
+  });
+}
+
+function renderBackgroundControls() {
+  updateBackgroundGroupVisibility();
+  const container = abstractElements.backgroundOptions;
+  if (!container) return;
+
+  const paletteKey = getBackgroundPaletteKey();
+  if (paletteKey !== renderedBackgroundPaletteKey) {
+    const colors = getEnginePaletteColors();
+    container.textContent = '';
+
+    const autoButton = document.createElement('button');
+    autoButton.type = 'button';
+    autoButton.className = 'abstract-bg-auto';
+    autoButton.dataset.abstractBackgroundIndex = 'auto';
+    autoButton.textContent = 'Auto';
+    autoButton.setAttribute('aria-label', 'Automatic background');
+    autoButton.addEventListener('click', () => setPaletteBackground(null));
+    container.appendChild(autoButton);
+
+    const buttons = [autoButton];
+    colors.forEach((color, index) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'abstract-bg-swatch';
+      swatch.dataset.abstractBackgroundIndex = String(index);
+      swatch.style.backgroundColor = color.hex;
+      const label = `Background ${color.hex}`;
+      swatch.setAttribute('aria-label', label);
+      swatch.title = label;
+      swatch.addEventListener('click', () => setPaletteBackground(color.hex));
+      container.appendChild(swatch);
+      buttons.push(swatch);
+    });
+
+    abstractElements.backgroundButtons = buttons;
+    renderedBackgroundPaletteKey = paletteKey;
+  }
+
+  syncBackgroundSelection();
+}
+
 function updatePaletteCanvasAriaLabel() {
   const label = getStyleLabel(abstractState.palette.style).toLowerCase();
   abstractElements.paletteCanvas.setAttribute('aria-label', `Generated ${label} abstract artwork`);
@@ -196,6 +469,7 @@ function syncStyleButtons() {
     button.classList.toggle('selected', isSelected);
     button.setAttribute('aria-pressed', String(isSelected));
   });
+  updateBackgroundGroupVisibility();
   updatePaletteCanvasAriaLabel();
 }
 
@@ -221,6 +495,7 @@ function renderStyleButtons() {
 
 function syncControlsFromState() {
   syncStyleButtons();
+  renderBackgroundControls();
   abstractElements.complexity.value = String(abstractState.palette.complexity);
   abstractElements.complexityValue.textContent = String(abstractState.palette.complexity);
   abstractElements.paletteDistortion.value = String(abstractState.palette.distortion);
@@ -280,26 +555,42 @@ function canDownloadMode(mode) {
     && !modeState.outdated
     && !modeState.seedInputInvalid
     && modeState.renderedSeed !== null
+    && modeState.renderedParams !== null
     && (mode !== 'palette' || modeState.renderedStyle !== null)
     && canvas.width > 0
     && canvas.height > 0;
 }
 
+function setDownloadButtonMode(isExporting) {
+  const button = abstractElements.downloadButton;
+  if (button.dataset.exporting === String(isExporting)) return;
+  button.dataset.exporting = String(isExporting);
+  button.innerHTML = isExporting
+    ? '<span>Cancel export</span>'
+    : '<span>Download PNG</span><span class="button-arrow" aria-hidden="true">&#8595;</span>';
+}
+
 function updateAbstractStatusAndActions() {
   const mode = abstractState.mode;
   const modeState = abstractState[mode];
+  const exportState = abstractState.export;
   const hasData = hasModeData(mode);
+  const isExporting = exportState.active && exportState.mode === mode;
 
   abstractElements.controlsFieldset.disabled = !hasData;
-  abstractElements.downloadButton.disabled = !canDownloadMode(mode);
+  setDownloadButtonMode(isExporting);
+  abstractElements.downloadButton.disabled = isExporting ? false : !canDownloadMode(mode);
 
-  abstractElements.status.classList.toggle('is-error', Boolean(hasData && !modeState.rendering && modeState.error));
+  const errorMessage = !modeState.rendering && !isExporting ? (modeState.error || exportState.error) : '';
+  abstractElements.status.classList.toggle('is-error', Boolean(hasData && errorMessage));
   if (!hasData) {
     abstractElements.status.textContent = '';
+  } else if (isExporting) {
+    abstractElements.status.innerHTML = `<span class="loader" aria-hidden="true"></span><span>Rendering ${exportState.label}...</span>`;
   } else if (modeState.rendering) {
     abstractElements.status.innerHTML = '<span class="loader" aria-hidden="true"></span><span>Generating...</span>';
-  } else if (modeState.error) {
-    abstractElements.status.textContent = modeState.error;
+  } else if (errorMessage) {
+    abstractElements.status.textContent = errorMessage;
   } else {
     abstractElements.status.textContent = '';
   }
@@ -328,7 +619,10 @@ function updateAbstractView() {
   abstractElements.imageCanvas.hidden = !hasData || mode !== 'image';
 
   renderPaletteStrip();
+  renderBackgroundControls();
   renderImageSummary();
+  populateExportSizeOptions(mode);
+  updateExportHint();
   updateAbstractStatusAndActions();
 }
 
@@ -349,6 +643,12 @@ async function startModeRender(mode) {
   const modeState = abstractState[mode];
   const canvas = getModeCanvas(mode);
 
+  if (abstractState.export.mode === mode) {
+    cancelActiveExport(true);
+  } else if (abstractState.mode === mode) {
+    abstractState.export.error = '';
+  }
+
   abortModeRender(mode);
 
   const token = modeState.renderToken;
@@ -359,8 +659,33 @@ async function startModeRender(mode) {
 
   const seed = modeState.seed;
   const style = mode === 'palette' ? modeState.style : null;
+  const previewSize = getModePreviewSize(mode);
   const renderKey = getModeRenderKey(mode);
   modeState.inFlightKey = renderKey;
+
+  let renderParams;
+  if (mode === 'image') {
+    renderParams = {
+      image: state.image,
+      distortion: modeState.distortion,
+      flow: modeState.flow,
+      smoothness: modeState.smoothness,
+      detail: modeState.detail,
+      seed
+    };
+  } else {
+    const colors = getEnginePaletteColors().map(({ red, green, blue, hex }) => ({ red, green, blue, hex }));
+    const background = getEffectiveBackgroundIndex(style, colors);
+    renderParams = {
+      style,
+      colors,
+      complexity: modeState.complexity,
+      distortion: modeState.distortion,
+      flow: modeState.flow,
+      seed,
+      background
+    };
+  }
 
   updateAbstractStatusAndActions();
 
@@ -369,28 +694,20 @@ async function startModeRender(mode) {
       throw new Error('AbstractEngine is not available.');
     }
 
+    const sizeOptions = previewSize ? { width: previewSize.width, height: previewSize.height } : {};
     let rendered;
     if (mode === 'image') {
       rendered = await window.AbstractEngine.renderImage({
         canvas,
-        image: state.image,
-        distortion: modeState.distortion,
-        flow: modeState.flow,
-        smoothness: modeState.smoothness,
-        detail: modeState.detail,
-        seed,
+        ...renderParams,
+        ...sizeOptions,
         signal: controller.signal
       });
     } else {
-      const colors = state.colors.slice(0, 12).map(({ red, green, blue, hex }) => ({ red, green, blue, hex }));
       rendered = await window.AbstractEngine.renderPalette({
         canvas,
-        style,
-        colors,
-        complexity: modeState.complexity,
-        distortion: modeState.distortion,
-        flow: modeState.flow,
-        seed,
+        ...renderParams,
+        ...sizeOptions,
         signal: controller.signal
       });
     }
@@ -406,6 +723,7 @@ async function startModeRender(mode) {
       modeState.renderedSeed = seed;
       if (mode === 'palette') modeState.renderedStyle = style;
       modeState.renderedKey = renderKey;
+      modeState.renderedParams = renderParams;
       modeState.outdated = getModeRenderKey(mode) !== renderKey;
       modeState.error = '';
     }
@@ -456,6 +774,7 @@ function setActivePage(page) {
   });
 
   if (nextPage !== 'abstract') {
+    cancelActiveExport(true);
     clearDebounceTimer('palette');
     clearDebounceTimer('image');
     return;
@@ -470,6 +789,7 @@ function setActivePage(page) {
 function setActiveMode(mode) {
   const nextMode = mode === 'image' ? 'image' : 'palette';
   if (abstractState.mode === nextMode) return;
+  cancelActiveExport(true);
   clearDebounceTimer(abstractState.mode);
   abstractState.mode = nextMode;
   updateAbstractView();
@@ -483,9 +803,15 @@ function handleColorifyChange() {
 
   if (!hasPalette) {
     abstractState.palette.lastDataKey = '';
+    abstractState.palette.background = null;
     clearModeArtwork('palette');
   } else if (nextPaletteKey !== abstractState.palette.lastDataKey) {
+    if (abstractState.export.mode === 'palette') cancelActiveExport(true);
     abstractState.palette.lastDataKey = nextPaletteKey;
+    if (abstractState.palette.background !== null
+      && !getEnginePaletteColors().some(color => color.hex === abstractState.palette.background)) {
+      abstractState.palette.background = null;
+    }
     abstractState.palette.outdated = true;
     abstractState.palette.error = '';
     abortModeRender('palette');
@@ -495,6 +821,7 @@ function handleColorifyChange() {
     abstractState.imageRef = null;
     clearModeArtwork('image');
   } else if (state.image !== abstractState.imageRef) {
+    if (abstractState.export.mode === 'image') cancelActiveExport(true);
     abstractState.imageRef = state.image;
     abstractState.imageRefId += 1;
     abstractState.image.outdated = true;
@@ -514,6 +841,10 @@ function syncModeAfterSettingChange(mode, scheduleIfOutdated = true) {
   const isUpToDate = modeState.hasArtwork && !modeState.seedInputInvalid && currentKey === modeState.renderedKey;
   modeState.outdated = !isUpToDate;
 
+  if (!isUpToDate && abstractState.export.mode === mode) {
+    cancelActiveExport(true);
+  }
+
   if (isUpToDate) {
     modeState.error = '';
     abortModeRender(mode);
@@ -526,11 +857,7 @@ function syncModeAfterSettingChange(mode, scheduleIfOutdated = true) {
   updateAbstractStatusAndActions();
 }
 
-function setPaletteStyle(nextStyle) {
-  if (abstractState.palette.style === nextStyle) return;
-  if (!getAvailableStyles().some(entry => entry.id === nextStyle)) return;
-  abstractState.palette.style = nextStyle;
-  syncStyleButtons();
+function commitPaletteSelectionChange() {
   syncModeAfterSettingChange('palette', false);
 
   const modeState = abstractState.palette;
@@ -538,6 +865,23 @@ function setPaletteStyle(nextStyle) {
   if (abstractState.page !== 'abstract' || abstractState.mode !== 'palette' || !hasModeData('palette')) return;
   if (modeState.rendering && modeState.inFlightKey === getModeRenderKey('palette')) return;
   startModeRender('palette');
+}
+
+function setPaletteStyle(nextStyle) {
+  if (abstractState.palette.style === nextStyle) return;
+  if (!getAvailableStyles().some(entry => entry.id === nextStyle)) return;
+  abstractState.palette.style = nextStyle;
+  syncStyleButtons();
+  commitPaletteSelectionChange();
+}
+
+function setPaletteBackground(nextHex) {
+  const normalizedHex = nextHex === null ? null : String(nextHex);
+  if (normalizedHex !== null && !getEnginePaletteColors().some(color => color.hex === normalizedHex)) return;
+  if (abstractState.palette.background === normalizedHex) return;
+  abstractState.palette.background = normalizedHex;
+  syncBackgroundSelection();
+  commitPaletteSelectionChange();
 }
 
 function bindSlider(mode, key, input, output) {
@@ -574,6 +918,7 @@ function bindSeedInput(mode) {
 
     if (raw === '' || input.validity.badInput || !Number.isFinite(Number(raw))) {
       modeState.seedInputInvalid = true;
+      if (abstractState.export.mode === mode) cancelActiveExport(true);
       clearDebounceTimer(mode);
       updateAbstractStatusAndActions();
       return;
@@ -602,6 +947,7 @@ function applyRandomSeed(mode, immediate) {
   const modeState = abstractState[mode];
   const input = getModeSeedInput(mode);
   const nextSeed = createRandomSeed(modeState.seed);
+  if (abstractState.export.mode === mode) cancelActiveExport(true);
   modeState.seed = nextSeed;
   modeState.seedInputInvalid = false;
   input.value = String(nextSeed);
@@ -616,25 +962,164 @@ function applyRandomSeed(mode, immediate) {
   }
 }
 
-function downloadCurrentArtwork() {
+function handleExportSizeChange() {
+  const mode = abstractState.mode;
+  const previousKey = getModeRenderKey(mode);
+  abstractState[mode].exportSize = abstractElements.exportSize.value;
+  cancelActiveExport(true);
+  updateExportHint();
+
+  const nextKey = getModeRenderKey(mode);
+  if (previousKey === nextKey) {
+    updateAbstractStatusAndActions();
+    return;
+  }
+
+  syncModeAfterSettingChange(mode, false);
+  const modeState = abstractState[mode];
+  if (!modeState.outdated || modeState.seedInputInvalid) return;
+  if (abstractState.page !== 'abstract' || abstractState.mode !== mode || !hasModeData(mode)) return;
+  if (modeState.rendering && modeState.inFlightKey === nextKey) return;
+  startModeRender(mode);
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    try {
+      canvas.toBlob(blob => resolve(blob), 'image/png');
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+function triggerBlobDownload(blob, filename) {
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+}
+
+function getExportFilename(mode, option, exportSize) {
+  const seed = abstractState[mode].renderedSeed;
+  const prefix = mode === 'image' ? 'colorify-image' : `colorify-${abstractState.palette.renderedStyle}`;
+  if (option.isPreview || !exportSize) {
+    return `${prefix}-${seed}.png`;
+  }
+  return `${prefix}-${seed}-${exportSize.width}x${exportSize.height}.png`;
+}
+
+async function downloadCurrentArtwork() {
   const mode = abstractState.mode;
   if (!canDownloadMode(mode)) return;
 
   const canvas = getModeCanvas(mode);
-  const seed = abstractState[mode].renderedSeed;
-  const prefix = mode === 'image' ? 'colorify-image' : `colorify-${abstractState.palette.renderedStyle}`;
+  const option = getSelectedExportOption(mode);
+  const exportSize = getModeExportSize(mode);
+  const filename = getExportFilename(mode, option, exportSize);
+  const exportState = abstractState.export;
 
-  canvas.toBlob(blob => {
-    if (!blob) return;
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = `${prefix}-${seed}.png`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
-  }, 'image/png');
+  if (!exportSize || (exportSize.width === canvas.width && exportSize.height === canvas.height)) {
+    cancelActiveExport(true);
+    const token = exportState.token;
+    const controller = new AbortController();
+    exportState.mode = mode;
+    exportState.abortController = controller;
+    updateAbstractStatusAndActions();
+
+    try {
+      const blob = await canvasToBlob(canvas);
+      if (token !== exportState.token || controller.signal.aborted) return;
+      if (!blob) throw new Error('Canvas export returned empty blob.');
+      triggerBlobDownload(blob, filename);
+    } catch {
+      if (token !== exportState.token || controller.signal.aborted) return;
+      exportState.error = ABSTRACT_EXPORT_ERROR_MESSAGE;
+      if (abstractState.mode === mode && abstractState.page === 'abstract') {
+        updateAbstractStatusAndActions();
+      }
+    } finally {
+      if (token === exportState.token) {
+        exportState.abortController = null;
+        exportState.mode = null;
+      }
+    }
+    return;
+  }
+
+  const renderParams = abstractState[mode].renderedParams;
+  if (!renderParams) return;
+
+  cancelActiveExport(true);
+  const token = exportState.token;
+  const controller = new AbortController();
+  exportState.active = true;
+  exportState.mode = mode;
+  exportState.abortController = controller;
+  exportState.label = formatDimensions(exportSize.width, exportSize.height);
+  updateAbstractStatusAndActions();
+
+  const detachedCanvas = document.createElement('canvas');
+  try {
+    if (!window.AbstractEngine) {
+      throw new Error('AbstractEngine is not available.');
+    }
+
+    let rendered;
+    if (mode === 'image') {
+      rendered = await window.AbstractEngine.renderImage({
+        canvas: detachedCanvas,
+        ...renderParams,
+        width: exportSize.width,
+        height: exportSize.height,
+        signal: controller.signal
+      });
+    } else {
+      rendered = await window.AbstractEngine.renderPalette({
+        canvas: detachedCanvas,
+        ...renderParams,
+        width: exportSize.width,
+        height: exportSize.height,
+        signal: controller.signal
+      });
+    }
+
+    if (!rendered || token !== exportState.token || controller.signal.aborted) return;
+
+    const blob = await canvasToBlob(detachedCanvas);
+    if (token !== exportState.token || controller.signal.aborted) return;
+    if (!blob) throw new Error('Canvas export returned empty blob.');
+
+    triggerBlobDownload(blob, filename);
+  } catch {
+    if (token !== exportState.token || controller.signal.aborted) return;
+    exportState.error = ABSTRACT_EXPORT_ERROR_MESSAGE;
+  } finally {
+    detachedCanvas.width = 0;
+    detachedCanvas.height = 0;
+    if (token === exportState.token) {
+      exportState.abortController = null;
+      exportState.active = false;
+      exportState.mode = null;
+      exportState.label = '';
+      if (abstractState.mode === mode && abstractState.page === 'abstract') {
+        updateAbstractStatusAndActions();
+      }
+    }
+  }
+}
+
+function handleDownloadButtonClick() {
+  if (abstractState.export.active && abstractState.export.mode === abstractState.mode) {
+    cancelActiveExport(true);
+    updateAbstractStatusAndActions();
+    return;
+  }
+  downloadCurrentArtwork();
 }
 
 function openAbstractFilePicker() {
@@ -707,7 +1192,8 @@ abstractElements.regenerateButton.addEventListener('click', () => {
   applyRandomSeed(abstractState.mode, true);
 });
 
-abstractElements.downloadButton.addEventListener('click', downloadCurrentArtwork);
+abstractElements.exportSize.addEventListener('change', handleExportSizeChange);
+abstractElements.downloadButton.addEventListener('click', handleDownloadButtonClick);
 
 document.addEventListener('colorify:change', handleColorifyChange);
 window.addEventListener('hashchange', () => setActivePage(getPageFromHash()));

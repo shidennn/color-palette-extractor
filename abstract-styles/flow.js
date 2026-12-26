@@ -15,9 +15,9 @@
     createSimplex2D,
     createSimplex2DGrad,
     fbm2D,
+    rgbToOklab,
     shiftOklabColor,
-    rgbaString,
-    pickWeightedColor
+    rgbaString
   } = engine.core;
 
   // Plastic constant R2 quasi-random sequence keeps candidate prefixes evenly stratified across slider changes.
@@ -35,22 +35,87 @@
   }
 
   function oklabDist(first, second) {
-    const dL = (first.L - second.L) * 1.18;
+    const dL = first.L - second.L;
     const da = first.a - second.a;
     const db = first.b - second.b;
     return Math.sqrt(dL * dL + da * da + db * db);
   }
 
-  function ensureContrast(color, bgColor, minDist) {
-    if (oklabDist(color, bgColor) >= minDist) return color;
-    const dir = bgColor.L < 0.45
-      ? 1
-      : (bgColor.L > 0.65 ? -1 : (color.L >= bgColor.L ? 1 : -1));
+  function shiftOklabExact(color, deltaL, chromaScale = 1) {
+    const shifted = shiftOklabColor(color, deltaL, chromaScale);
+    return rgbToOklab(shifted.red, shifted.green, shifted.blue);
+  }
 
+  function clampBgColor(color) {
+    if (color.L > 0.96) return shiftOklabExact(color, 0.96 - color.L, 1.0);
+    if (color.L < 0.05) return shiftOklabExact(color, 0.05 - color.L, 1.0);
+    return color;
+  }
+
+  function buildSingleColorTones(bgColor) {
+    const roomUp = 0.955 - bgColor.L;
+    const roomDown = bgColor.L - 0.055;
+    const dir = roomUp >= roomDown ? 1 : -1;
+    const mainRoom = dir > 0 ? roomUp : roomDown;
+    const oppRoom = dir > 0 ? roomDown : roomUp;
+
+    const deltas = [
+      dir * Math.min(0.18, mainRoom * 0.44),
+      oppRoom >= 0.20 ? -dir * Math.min(0.18, oppRoom * 0.72) : dir * Math.min(0.30, mainRoom * 0.62),
+      dir * Math.min(0.32, mainRoom * 0.72),
+      oppRoom >= 0.34 ? -dir * Math.min(0.31, oppRoom * 0.85) : dir * Math.min(0.45, mainRoom * 0.88),
+      dir * Math.min(0.24, mainRoom * 0.54)
+    ];
+    const tones = [];
+    for (let i = 0; i < deltas.length; i += 1) {
+      const d = deltas[i];
+      tones.push(shiftOklabExact(bgColor, d, d < 0 ? 1.03 : 0.96));
+    }
+    return tones;
+  }
+
+  function buildTwoColorSwatches(bgColor, secondary) {
+    const roomUp = 0.955 - bgColor.L;
+    const roomDown = bgColor.L - 0.055;
+    const dir = roomUp >= roomDown ? 1 : -1;
+    const mainRoom = dir > 0 ? roomUp : roomDown;
+    const oppRoom = dir > 0 ? roomDown : roomUp;
+
+    const bgTone1 = shiftOklabExact(bgColor, dir * Math.min(0.22, mainRoom * 0.48), dir < 0 ? 1.03 : 0.96);
+    const bgTone2Delta = oppRoom >= 0.21
+      ? -dir * Math.min(0.20, oppRoom * 0.74)
+      : dir * Math.min(0.38, mainRoom * 0.78);
+    const bgTone2 = shiftOklabExact(bgColor, bgTone2Delta, bgTone2Delta < 0 ? 1.03 : 0.95);
+
+    const secUp = 0.955 - secondary.L;
+    const secDown = secondary.L - 0.055;
+    let secDir = secondary.L >= bgColor.L ? 1 : -1;
+    if ((secDir > 0 && secUp < 0.12) || (secDir < 0 && secDown < 0.12)) {
+      secDir = secUp >= secDown ? 1 : -1;
+    }
+    const secRoom = secDir > 0 ? secUp : secDown;
+    let secTone1 = shiftOklabExact(secondary, secDir * Math.min(0.15, secRoom * 0.65), secDir < 0 ? 1.03 : 0.96);
+    if (oklabDist(secTone1, bgColor) < 0.145) {
+      const altDir = -secDir;
+      const altRoom = altDir > 0 ? secUp : secDown;
+      const alt = shiftOklabExact(secondary, altDir * Math.min(0.16, altRoom * 0.7), altDir < 0 ? 1.03 : 0.96);
+      if (oklabDist(alt, bgColor) > oklabDist(secTone1, bgColor)) secTone1 = alt;
+    }
+    if (oklabDist(secTone1, bgTone1) < 0.06) {
+      secTone1 = shiftOklabExact(secondary, dir * Math.min(0.30, mainRoom * 0.66), dir < 0 ? 1.03 : 0.95);
+    }
+
+    return [secondary, bgTone1, secTone1, bgTone2];
+  }
+
+  function moveColorAwayFromBg(color, bgColor, dir, minDist) {
     let best = color;
     let bestDist = oklabDist(color, bgColor);
-    for (let step = 1; step <= 12; step += 1) {
-      const candidate = shiftOklabColor(color, dir * step * 0.022, 1.0);
+    const startL = color.L;
+    for (let step = 1; step <= 85; step += 1) {
+      const targetL = startL + dir * step * 0.011;
+      if (targetL < 0.045 || targetL > 0.96) break;
+      const candidate = shiftOklabExact(color, targetL - startL, 1.0);
       const dist = oklabDist(candidate, bgColor);
       if (dist > bestDist) {
         best = candidate;
@@ -61,170 +126,141 @@
     return best;
   }
 
-  function ensureLightContrast(color, bgColor, minDist) {
-    if (oklabDist(color, bgColor) >= minDist) return color;
-    if (bgColor.L > 0.85) return ensureContrast(color, bgColor, minDist);
-    const primaryDir = color.L >= bgColor.L + 0.015 ? 1 : -1;
-    let best = color;
-    let bestDist = oklabDist(color, bgColor);
+  function adjustSwatchesForContrast(rawSwatches, bgColor, minDist) {
+    const count = rawSwatches.length;
+    const result = new Array(count);
+    const placed = [];
+    const needsMove = [];
 
-    for (let pass = 0; pass < 2; pass += 1) {
-      const dir = pass === 0 ? primaryDir : -primaryDir;
-      for (let step = 1; step <= 10; step += 1) {
-        const nextL = color.L + dir * step * 0.02;
-        if (dir > 0 && nextL > 0.965) break;
-        const candidate = shiftOklabColor(color, nextL - color.L, dir < 0 ? 1.06 : 0.98);
-        const dist = oklabDist(candidate, bgColor);
-        if (dist > bestDist) {
-          best = candidate;
-          bestDist = dist;
-        }
-        if (dist >= minDist) return candidate;
+    const roomUp = 0.96 - bgColor.L;
+    const roomDown = bgColor.L - 0.045;
+    const mainDir = roomUp >= roomDown ? 1 : -1;
+
+    for (let i = 0; i < count; i += 1) {
+      const item = rawSwatches[i];
+      if (oklabDist(item, bgColor) >= minDist) {
+        result[i] = item;
+        placed.push({ index: i, color: item });
+      } else {
+        const oppDir = -mainDir;
+        const oppRoom = oppDir > 0 ? roomUp : roomDown;
+        const diffL = item.L - bgColor.L;
+        const dir = (diffL * oppDir > 0.025 && oppRoom >= minDist + 0.10) ? oppDir : mainDir;
+        needsMove.push({ index: i, raw: item, dir });
       }
     }
-    return best;
+
+    if (needsMove.length === 0) return result;
+
+    needsMove.sort((a, b) => {
+      if (a.dir !== b.dir) return a.dir === mainDir ? -1 : 1;
+      return a.dir > 0 ? (a.raw.L - b.raw.L) : (b.raw.L - a.raw.L);
+    });
+
+    for (let m = 0; m < needsMove.length; m += 1) {
+      const entry = needsMove[m];
+      const orig = entry.raw;
+      let dir = entry.dir;
+
+      let candidate = moveColorAwayFromBg(orig, bgColor, dir, minDist);
+      if (oklabDist(candidate, bgColor) < minDist) {
+        const alt = moveColorAwayFromBg(orig, bgColor, -dir, minDist);
+        if (oklabDist(alt, bgColor) > oklabDist(candidate, bgColor)) {
+          candidate = alt;
+          dir = -dir;
+        }
+      }
+
+      const tooCloseToPlaced = testColor => {
+        for (let p = 0; p < placed.length; p += 1) {
+          const other = placed[p];
+          const origDist = oklabDist(orig, rawSwatches[other.index]);
+          if (origDist <= 0.01) continue;
+          const reqSep = clamp(origDist * 0.9, 0.055, 0.09);
+          if (oklabDist(testColor, other.color) < reqSep) return true;
+        }
+        return false;
+      };
+
+      if (tooCloseToPlaced(candidate)) {
+        let separated = null;
+        for (let pass = 0; pass < 2 && !separated; pass += 1) {
+          const searchDir = pass === 0 ? dir : -dir;
+          const baseL = pass === 0 ? candidate.L : bgColor.L + searchDir * minDist;
+          for (let step = pass === 0 ? 1 : 0; step <= 48; step += 1) {
+            const targetL = baseL + searchDir * step * 0.014;
+            if (targetL < 0.045 || targetL > 0.96) break;
+            const test = shiftOklabExact(orig, targetL - orig.L, 1.0);
+            if (oklabDist(test, bgColor) >= minDist && !tooCloseToPlaced(test)) {
+              separated = test;
+              break;
+            }
+          }
+        }
+        if (separated) {
+          candidate = separated;
+        }
+      }
+
+      result[entry.index] = candidate;
+      placed.push({ index: entry.index, color: candidate });
+    }
+
+    return result;
   }
 
-  function buildFlowColors(palette, seed) {
-    const moodRng = createRng(hashSeed(seed, 'flow-mood'));
+  function buildFlowColors(palette) {
     const entries = palette.entries;
     const entryCount = entries.length;
-    const dominant = entries[0];
-
-    let minL = 1;
-    let maxL = 0;
-    let tintAnchor = dominant;
-    for (let i = 0; i < entryCount; i += 1) {
-      if (entries[i].L < minL) minL = entries[i].L;
-      if (entries[i].L > maxL) maxL = entries[i].L;
-      if (entries[i].C > tintAnchor.C) tintAnchor = entries[i];
-    }
-
-    const lightPaper = shiftOklabColor(dominant, 0.935 - dominant.L, 0.16);
-    const darkInk = shiftOklabColor(dominant, 0.105 - dominant.L, 0.44);
-    const deepObsidian = shiftOklabColor(dominant, 0.065 - dominant.L, 0.48);
-
-    const moodRoll = moodRng();
-    let bgColor;
-    if (palette.isAllDark) {
-      bgColor = deepObsidian;
-    } else if (palette.isAllLight) {
-      const softGroundL = clamp(lerp(0.74, 0.80, (minL - 0.68) / 0.30), 0.74, 0.80);
-      const tintScale = tintAnchor.C > 0.002 ? clamp(0.025 / tintAnchor.C, 0.36, 1.45) : 0;
-      const softTintedPaper = shiftOklabColor(tintAnchor, softGroundL - tintAnchor.L, tintScale);
-      bgColor = maxL > 0.85
-        ? softTintedPaper
-        : (moodRoll < 0.56 ? shiftOklabColor(tintAnchor, 0.945 - tintAnchor.L, tintScale * 0.65) : softTintedPaper);
-    } else if (entryCount === 1) {
-      bgColor = moodRoll < 0.56 ? lightPaper : darkInk;
-    } else {
-      let lightMin = Infinity;
-      let darkMin = Infinity;
-      for (let i = 0; i < entryCount; i += 1) {
-        const dLight = oklabDist(lightPaper, entries[i]);
-        const dDark = oklabDist(darkInk, entries[i]);
-        if (dLight < lightMin) lightMin = dLight;
-        if (dDark < darkMin) darkMin = dDark;
-      }
-      if (lightMin >= 0.16 && darkMin >= 0.16) {
-        bgColor = moodRoll < 0.55 ? lightPaper : darkInk;
-      } else if (lightMin > darkMin + 0.04) {
-        bgColor = lightPaper;
-      } else if (darkMin > lightMin + 0.04) {
-        bgColor = darkInk;
-      } else {
-        bgColor = moodRoll < 0.55 ? lightPaper : darkInk;
-      }
-    }
+    const bgColor = clampBgColor(entries[0]);
 
     const rawSwatches = [];
     const rawWeights = [];
+    let requiredCount = 0;
 
     if (entryCount === 1) {
-      if (palette.isAllDark) {
-        const baseLift = Math.max(0, 0.19 - dominant.L);
-        const deltas = [
-          baseLift,
-          baseLift + 0.11,
-          baseLift + 0.21,
-          dominant.L + baseLift > 0.28 ? baseLift - 0.09 : baseLift + 0.30,
-          baseLift + 0.35
-        ];
-        const scales = [1.0, 1.04, 1.0, 0.96, 0.90];
-        const weights = [1.0, 0.72, 0.58, 0.44, 0.30];
-        for (let i = 0; i < deltas.length; i += 1) {
-          rawSwatches.push(shiftOklabColor(dominant, deltas[i], scales[i]));
-          rawWeights.push(weights[i]);
-        }
-      } else if (palette.isAllLight) {
-        const isToned = bgColor.L < 0.85;
-        const targetLs = isToned
-          ? (dominant.L > 0.88
-            ? [Math.min(dominant.L, 0.975), 0.92, bgColor.L - 0.105, 0.895, bgColor.L - 0.155]
-            : [dominant.L + 0.11, dominant.L - 0.10, dominant.L + 0.16, dominant.L - 0.16, dominant.L + 0.06])
-          : [dominant.L, dominant.L - 0.10, dominant.L - 0.20, dominant.L - 0.30, dominant.L - 0.04];
-        const scales = isToned
-          ? [1.0, 1.04, 1.12, 1.04, 1.10]
-          : [1.0, 1.04, 1.06, 1.02, 1.02];
-        const weights = [1.0, 0.72, 0.58, 0.44, 0.30];
-        for (let i = 0; i < targetLs.length; i += 1) {
-          const targetL = clamp(targetLs[i], 0.04, 0.975);
-          rawSwatches.push(shiftOklabColor(dominant, targetL - dominant.L, scales[i]));
-          rawWeights.push(weights[i]);
-        }
-      } else {
-        const isLightBg = bgColor.L > 0.5;
-        const deltas = isLightBg
-          ? [0, -0.13, 0.14, -0.25, 0.23]
-          : [0, 0.14, -0.11, 0.25, 0.33];
-        const scales = [1.0, 1.04, 0.96, 0.95, 0.90];
-        const weights = [1.0, 0.72, 0.58, 0.44, 0.30];
-        for (let i = 0; i < deltas.length; i += 1) {
-          rawSwatches.push(shiftOklabColor(dominant, deltas[i], scales[i]));
-          rawWeights.push(weights[i]);
-        }
+      const tones = buildSingleColorTones(bgColor);
+      const weights = [1.0, 0.72, 0.58, 0.44, 0.30];
+      for (let i = 0; i < tones.length; i += 1) {
+        rawSwatches.push(tones[i]);
+        rawWeights.push(weights[i]);
       }
     } else if (entryCount === 2) {
-      const secondary = entries[1];
-      const shiftDir = bgColor.L > 0.5 ? -1 : 1;
-      rawSwatches.push(
-        dominant,
-        secondary,
-        shiftOklabColor(dominant, shiftDir * 0.11, 1.02),
-        shiftOklabColor(secondary, -shiftDir * 0.10, 0.98)
-      );
-      rawWeights.push(1.0, 0.72, 0.34, 0.26);
+      const twoSwatches = buildTwoColorSwatches(bgColor, entries[1]);
+      const weights = [1.0, 0.56, 0.40, 0.28];
+      for (let i = 0; i < twoSwatches.length; i += 1) {
+        rawSwatches.push(twoSwatches[i]);
+        rawWeights.push(weights[i]);
+      }
+      requiredCount = twoSwatches.length;
     } else {
-      const decay = entryCount <= 3 ? 0.68 : 0.76;
-      for (let i = 0; i < entryCount; i += 1) {
+      const shapeCount = entryCount - 1;
+      const decay = shapeCount <= 3 ? 0.68 : 0.76;
+      for (let i = 1; i < entryCount; i += 1) {
         rawSwatches.push(entries[i]);
-        rawWeights.push(Math.pow(decay, i));
+        rawWeights.push(Math.pow(decay, i - 1));
       }
+      requiredCount = shapeCount;
     }
 
-    const swatches = [];
-    const minContrast = palette.isAllLight
-      ? (bgColor.L > 0.85 ? 0.115 : 0.105)
-      : 0.14;
-    const needsDarkRemap = palette.isAllDark && entryCount > 1 && minL < 0.18;
-    for (let i = 0; i < rawSwatches.length; i += 1) {
-      let item = rawSwatches[i];
-      if (needsDarkRemap) {
-        // Monotonic lift preserves relative lightness spacing between very dark swatches over deep ground.
-        const targetL = 0.195 + (item.L / 0.42) * 0.27;
-        item = shiftOklabColor(item, targetL - item.L, 1.02);
-      } else if (palette.isAllDark && item.L < 0.19) {
-        item = shiftOklabColor(item, 0.19 - item.L, 1.02);
-      }
-      swatches.push(
-        palette.isAllLight
-          ? ensureLightContrast(item, bgColor, minContrast)
-          : ensureContrast(item, bgColor, minContrast)
-      );
-    }
+    const minContrast = 0.145;
+    const swatches = adjustSwatchesForContrast(rawSwatches, bgColor, minContrast);
 
-    // Build recurring passage intervals on [0, 1], splitting the dominant swatch across two passages
-    // for larger palettes so the primary hue anchors both sides of the composition.
+    // Dominant-weighted CDF over shape swatches only (never includes the background colour).
+    let swatchWeightSum = 0;
+    for (let i = 0; i < rawWeights.length; i += 1) {
+      swatchWeightSum += rawWeights[i];
+    }
+    const swatchCdf = new Float32Array(rawWeights.length);
+    let swatchRun = 0;
+    for (let i = 0; i < rawWeights.length; i += 1) {
+      swatchRun += rawWeights[i] / swatchWeightSum;
+      swatchCdf[i] = swatchRun;
+    }
+    swatchCdf[swatchCdf.length - 1] = 1;
+
+    // Build recurring passage intervals on [0, 1], splitting the dominant shape swatch across two passages
+    // for larger palettes so the primary shape hue anchors both sides of the composition.
     const slotSwatches = [];
     const slotWeights = [];
     if (swatches.length >= 4) {
@@ -268,9 +304,10 @@
     }
     slotCdf[slotCdf.length - 1] = 1;
 
-    // Subtle atmospheric ground wash tones stay very close to bgColor to preserve calm paper feel.
-    const bgGlow = shiftOklabColor(bgColor, bgColor.L > 0.5 ? 0.022 : 0.032, 0.92);
-    const bgEdge = shiftOklabColor(bgColor, bgColor.L > 0.5 ? -0.026 : -0.022, 0.96);
+    // Subtle atmospheric ground shading stays tightly anchored to the real palette background colour.
+    const bgLightT = smoothstep(0.15, 0.85, bgColor.L);
+    const bgGlow = shiftOklabExact(bgColor, lerp(0.018, 0.012, bgLightT), 0.97);
+    const bgEdge = shiftOklabExact(bgColor, lerp(-0.014, -0.018, bgLightT), 0.98);
 
     function pickSwatchByRank(rank) {
       for (let i = 0; i < slotCdf.length; i += 1) {
@@ -280,45 +317,23 @@
     }
 
     function pickAccentSwatch(roll) {
-      if (entryCount === 1) {
-        const idx = Math.min(swatches.length - 1, Math.floor(roll * swatches.length));
-        return idx;
+      for (let i = 0; i < swatchCdf.length; i += 1) {
+        if (roll <= swatchCdf[i]) return i;
       }
-      const picked = pickWeightedColor(palette, roll);
-      for (let i = 0; i < entryCount; i += 1) {
-        if (entries[i] === picked) return i;
-      }
-      return 0;
+      return swatchCdf.length - 1;
     }
 
-    const toneAmp = entryCount <= 3 ? 0.072 : (entryCount <= 6 ? 0.056 : 0.044);
+    const toneAmp = swatches.length <= 3 ? 0.068 : (swatches.length <= 6 ? 0.052 : 0.042);
 
     function resolveStrokeColor(swatchIndex, toneRoll) {
       const base = swatches[swatchIndex];
-      if (palette.isAllLight && bgColor.L < 0.85) {
-        if (toneRoll < 0.44) return base;
-        if (toneRoll >= 0.82) {
-          const shadowL = bgColor.L - lerp(0.095, 0.135, (toneRoll - 0.82) / 0.18);
-          const chromaBoost = base.C > 0.004 ? 1.16 : 1.0;
-          return shiftOklabColor(base, shadowL - base.L, chromaBoost);
-        }
-        const norm = (toneRoll - 0.44) / 0.38;
-        const deltaL = base.L > 0.91
-          ? -lerp(0.025, 0.075, norm)
-          : (norm - 0.5) * 2 * 0.068;
-        let candidate = shiftOklabColor(base, deltaL, deltaL < 0 ? 1.06 : 0.96);
-        if (oklabDist(candidate, bgColor) < minContrast * 0.9) {
-          candidate = shiftOklabColor(base, -deltaL, deltaL > 0 ? 1.06 : 0.96);
-        }
-        return oklabDist(candidate, bgColor) >= minContrast * 0.9 ? candidate : base;
-      }
       if (toneRoll < 0.64) return base;
       const norm = (toneRoll - 0.64) / 0.36;
       const signed = (norm - 0.5) * 2;
       const deltaL = signed * toneAmp;
-      let candidate = shiftOklabColor(base, deltaL, signed > 0 ? 0.97 : 1.02);
+      let candidate = shiftOklabExact(base, deltaL, signed > 0 ? 0.97 : 1.02);
       if (oklabDist(candidate, bgColor) < minContrast * 0.92) {
-        candidate = shiftOklabColor(base, -deltaL, signed < 0 ? 0.97 : 1.02);
+        candidate = shiftOklabExact(base, -deltaL, signed < 0 ? 0.97 : 1.02);
       }
       if (oklabDist(candidate, bgColor) < minContrast * 0.92) {
         return base;
@@ -331,7 +346,7 @@
       bgGlow,
       bgEdge,
       swatches,
-      entryCount,
+      requiredCount,
       swatchMidRank,
       pickSwatchByRank,
       pickAccentSwatch,
@@ -929,7 +944,7 @@
     const virtualW = Math.round(vw * 1000) / 1000;
     const virtualH = Math.round(vh * 1000) / 1000;
 
-    const flowColors = buildFlowColors(palette, seed);
+    const flowColors = buildFlowColors(palette);
     const field = createFlowField(virtualW, virtualH, distortion, seed);
     const evalColorRank = createColorPassageField(virtualW, virtualH, field, seed);
 
@@ -1269,10 +1284,10 @@
       }
 
       // Gently seed any missing palette color once its natural rank band is approached.
-      if (swatchIndex === -1 && cfg.tier >= 1 && flowColors.entryCount > 1) {
+      if (swatchIndex === -1 && cfg.tier >= 1 && flowColors.requiredCount > 1) {
         let bestMissing = -1;
         let bestRankDist = 0.26;
-        for (let c = 0; c < flowColors.entryCount; c += 1) {
+        for (let c = 0; c < flowColors.requiredCount; c += 1) {
           if (swatchCounts[c] === 0) {
             const d = Math.abs(rawRank - flowColors.swatchMidRank[c]);
             if (d < bestRankDist) {
@@ -1397,9 +1412,9 @@
       }
     }
 
-    // Guarantee every single original palette color is noticeably present even in 12-color low-complexity renders.
-    if (flowColors.entryCount > 1 && strokes.length >= flowColors.entryCount) {
-      for (let c = 0; c < flowColors.entryCount; c += 1) {
+    // Guarantee every single shape palette color is noticeably present even in 12-color low-complexity renders.
+    if (flowColors.requiredCount > 1 && strokes.length >= flowColors.requiredCount) {
+      for (let c = 0; c < flowColors.requiredCount; c += 1) {
         if (swatchCounts[c] > 0) continue;
         const targetRank = flowColors.swatchMidRank[c];
         let bestIdx = -1;
@@ -1461,6 +1476,7 @@
 
   engine.registerStyle('flow', {
     label: 'Flow',
+    background: true,
     draw
   });
 })();
